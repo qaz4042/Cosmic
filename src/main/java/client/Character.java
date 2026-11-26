@@ -7046,10 +7046,10 @@ public class Character extends AbstractCharacterObject {
 
                     wserv = Server.getInstance().getWorld(ret.world);
 
-                    ret.getInventory(InventoryType.EQUIP).setSlotLimit(rs.getByte("equipslots"));
-                    ret.getInventory(InventoryType.USE).setSlotLimit(rs.getByte("useslots"));
-                    ret.getInventory(InventoryType.SETUP).setSlotLimit(rs.getByte("setupslots"));
-                    ret.getInventory(InventoryType.ETC).setSlotLimit(rs.getByte("etcslots"));
+                    ret.getInventory(InventoryType.EQUIP).setSlotLimit(rs.getShort("equipslots"));
+                    ret.getInventory(InventoryType.USE).setSlotLimit(rs.getShort("useslots"));
+                    ret.getInventory(InventoryType.SETUP).setSlotLimit(rs.getShort("setupslots"));
+                    ret.getInventory(InventoryType.ETC).setSlotLimit(rs.getShort("etcslots"));
 
                     short sandboxCheck = 0x0;
                     for (Pair<Item, InventoryType> item : ItemFactory.INVENTORY.loadItems(ret.id, !channelserver)) {
@@ -9276,20 +9276,41 @@ public class Character extends AbstractCharacterObject {
         this.skinColor = skinColor;
     }
 
-    public byte getSlots(int type) {
+    public short getSlots(int type) {
         return type == InventoryType.CASH.getType() ? 96 : inventory[type].getSlotLimit();
     }
 
     public boolean canGainSlots(int type, int slots) {
-        slots += inventory[type].getSlotLimit();
-        return slots <= 96;
+        if (type < InventoryType.EQUIP.getType() || type > InventoryType.CASH.getType()) {
+            return false;
+        }
+        int capacity = inventory[type].getSlotLimit() + slots;
+        return capacity > 0 && capacity <= (type == InventoryType.CASH.getType() ? 96 : 192);
+    }
+
+    public synchronized boolean buyInventorySlots(int type, int slots, int currency, int price) {
+        if (slots <= 0 || price <= 0 || type >= InventoryType.CASH.getType()
+                || !canGainSlots(type, slots) || cashshop.getCash(currency) < price) {
+            return false;
+        }
+        int oldLimit = getSlots(type);
+        if (gainSlotsInternal(type, slots) == -1) {
+            return false;
+        }
+        cashshop.gainCash(currency, -price);
+        if (saveCharToDBChecked(true)) {
+            return true;
+        }
+        inventory[type].setSlotLimit(oldLimit);
+        cashshop.gainCash(currency, price);
+        return false;
     }
 
     public boolean gainSlots(int type, int slots) {
         return gainSlots(type, slots, true);
     }
 
-    public boolean gainSlots(int type, int slots, boolean update) {
+    public synchronized boolean gainSlots(int type, int slots, boolean update) {
         int newLimit = gainSlotsInternal(type, slots);
         if (newLimit != -1) {
             this.saveCharToDB();
@@ -9303,6 +9324,9 @@ public class Character extends AbstractCharacterObject {
     }
 
     private int gainSlotsInternal(int type, int slots) {
+        if (!canGainSlots(type, slots)) {
+            return -1;
+        }
         inventory[type].lockInventory();
         try {
             if (canGainSlots(type, slots)) {
@@ -9449,25 +9473,50 @@ public class Character extends AbstractCharacterObject {
     }
 
     public void runFullnessSchedule(int petSlot) {
-        Pet pet = getPet(petSlot);
-        if (pet == null) {
-            return;
-        }
-
-        int newFullness = pet.getFullness() - PetDataFactory.getHunger(pet.getItemId());
-        if (newFullness <= 5) {
-            pet.setFullness(15);
-            pet.saveToDb();
-            unequipPet(pet, true);
-            dropMessage(6, "Your pet grew hungry! Treat it some pet food to keep it healthy!");
-        } else {
-            pet.setFullness(newFullness);
-            pet.saveToDb();
-            Item petz = getInventory(InventoryType.CASH).getItem(pet.getPosition());
-            if (petz != null) {
-                forceUpdateItem(petz);
+        Inventory useInventory = getInventory(InventoryType.USE);
+        useInventory.lockInventory();
+        try {
+            Pet pet = getPet(petSlot);
+            if (pet == null) {
+                return;
             }
+
+            int newFullness = pet.getFullness() - PetDataFactory.getHunger(pet.getItemId());
+            if (YamlConfig.config.server.PET_AUTO_FEED && newFullness <= 30
+                    && feedHungryPet(pet, newFullness, useInventory)) {
+                return;
+            }
+            if (newFullness <= 5) {
+                pet.setFullness(15);
+                pet.saveToDb();
+                unequipPet(pet, true);
+                dropMessage(6, "Your pet grew hungry! Treat it some pet food to keep it healthy!");
+            } else {
+                pet.setFullness(newFullness);
+                pet.saveToDb();
+                Item petz = getInventory(InventoryType.CASH).getItem(pet.getPosition());
+                if (petz != null) {
+                    forceUpdateItem(petz);
+                }
+            }
+        } finally {
+            useInventory.unlockInventory();
         }
+    }
+
+    private boolean feedHungryPet(Pet pet, int newFullness, Inventory useInventory) {
+        long now = System.currentTimeMillis();
+        for (Item food : useInventory.listById(ItemId.PET_FOOD)) {
+            if (food.getQuantity() <= 0 || (food.getExpiration() != -1 && food.getExpiration() <= now)) {
+                continue;
+            }
+
+            InventoryManipulator.removeFromSlot(client, InventoryType.USE, food.getPosition(), (short) 1, false);
+            pet.setFullness(Math.max(0, newFullness));
+            pet.gainTamenessFullness(this, 1, 30, 1);
+            return true;
+        }
+        return false;
     }
 
     public boolean runTirednessSchedule() {

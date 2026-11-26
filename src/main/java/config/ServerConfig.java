@@ -267,6 +267,7 @@ public class ServerConfig {
     //Pet Hunger Configuration
     public boolean PETS_NEVER_HUNGRY;
     public boolean GM_PETS_NEVER_HUNGRY;
+    public boolean PET_AUTO_FEED;
 
     //Event Configuration
     public int EVENT_MAX_GUILD_QUEUE;

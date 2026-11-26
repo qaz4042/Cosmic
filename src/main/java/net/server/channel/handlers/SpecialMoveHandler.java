@@ -37,6 +37,7 @@ import net.AbstractPacketHandler;
 import net.packet.InPacket;
 import net.server.Server;
 import server.StatEffect;
+import server.TrainingRapidCombat;
 import server.life.Monster;
 import tools.PacketCreator;
 
@@ -77,6 +78,12 @@ public final class SpecialMoveHandler extends AbstractPacketHandler {
             c.sendPacket(PacketCreator.serverNotice(5, "As you used the secret skill, your energy bar has been reset."));
         }
         if (skillLevel == 0 || skillLevel != __skillLevel) {
+            return;
+        }
+
+        if (TrainingRapidCombat.selected(chr, skillid)
+                && (chr.hasActiveBuff(skillid) || chr.getSummonByKey(skillid) != null
+                    || !TrainingRapidCombat.allowAttack(chr, skillid))) {
             return;
         }
 

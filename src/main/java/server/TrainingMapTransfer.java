@@ -19,6 +19,7 @@ public final class TrainingMapTransfer {
         void setTrainingSilenceEnabled(boolean enabled);
         boolean isTrainingVacuumActive();
         boolean startTrainingVacuum();
+        void stopTrainingVacuum();
         boolean isTrainingPetVacuumActive();
         boolean setTrainingPetVacuum(boolean enabled);
         int getTrainingAutoSkill();
@@ -26,10 +27,10 @@ public final class TrainingMapTransfer {
         void yellowMessage(String message);
     }
 
-    private record Settings(boolean invincible, boolean silence, boolean vacuum, boolean pet, int skill) {
+    private record Settings(boolean invincible, boolean silence, boolean pet, int skill) {
         static Settings capture(Actor player) {
             return new Settings(player.isTrainingInvulnerable(), player.isTrainingSilenceEnabled(),
-                    player.isTrainingVacuumActive(), player.isTrainingPetVacuumActive(), player.getTrainingAutoSkill());
+                    player.isTrainingPetVacuumActive(), player.getTrainingAutoSkill());
         }
     }
     private record Pending(Object destination, Settings settings) {}
@@ -37,6 +38,9 @@ public final class TrainingMapTransfer {
 
     /** Must run before removePlayer cancels the old map's timers and pins. */
     public static void prepare(Actor player, Object destination) {
+        // Vacuum belongs to the source map only. Release its pins before any warp,
+        // including chained script warps; never capture it for restoration.
+        player.stopTrainingVacuum();
         if (!player.isAlive() || !player.isLoggedin()) { cancel(player); return; }
         Pending previous;
         synchronized (TrainingMapTransfer.class) { previous = pending.get(player); }
@@ -64,8 +68,6 @@ public final class TrainingMapTransfer {
         transfer = matching(player, transfer);
         if (transfer == null) return false;
         Settings settings = transfer.settings;
-        if (settings.vacuum && !player.startTrainingVacuum())
-            player.yellowMessage("切图后未能恢复吸怪：请检查落脚点或其他玩家占用。");
         if (settings.pet && !player.setTrainingPetVacuum(true))
             player.yellowMessage("切图后未能恢复宠吸：请检查宠物是否已召唤。");
         if (settings.skill >= 0) player.setTrainingAutoSkill(settings.skill);

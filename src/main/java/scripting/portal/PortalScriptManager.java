@@ -30,6 +30,8 @@ import server.maps.Portal;
 import javax.script.Invocable;
 import javax.script.ScriptEngine;
 import javax.script.ScriptException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -70,9 +72,13 @@ public class PortalScriptManager extends AbstractScriptManager {
             if (script != null) {
                 return script.enter(new PortalPlayerInteraction(c, portal));
             }
+            if (!Files.exists(Path.of("scripts", "portal", portal.getScriptName() + ".js"))) {
+                log.debug("Missing portal script {} on map {}", portal.getScriptName(), c.getPlayer().getMapId());
+            }
         } catch (Exception e) {
             log.warn("Portal script error in: {}", portal.getScriptName(), e);
         }
+        c.getPlayer().yellowMessage("此传送门暂不可用。");
         return false;
     }
 

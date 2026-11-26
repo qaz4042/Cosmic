@@ -35,7 +35,7 @@ public class AssistCommand extends Command {
                     throw new IllegalArgumentException();
                 int rate = Integer.parseInt(params[2]), skill = Integer.parseInt(params[3]);
                 if (!server.TrainingRapidCombat.validRate(rate) || !server.TrainingRapidCombat.supported(skill)
-                        || !player.isAlive() || player.getSkillLevel(skill) <= 0
+                        || !player.isAlive() || (skill != 0 && player.getSkillLevel(skill) <= 0)
                         || !player.isLoggedin() || player.isChangingMaps()) throw new IllegalArgumentException();
                 if (!server.TrainingRapidCombat.active(player) || player.getTrainingAutoSkill() != skill) {
                     player.setTrainingAutoSkill(skill); rotations.remove(player); sendAutoState(player, skill);
@@ -43,7 +43,7 @@ public class AssistCommand extends Command {
                 server.TrainingRapidCombat.start(player, skill, rate);
                 player.yellowMessage("高频连发："+rate+"次施放/秒；逐次消耗MP/弹药，F8可停止。实验档尚待联机验证。");
             } catch (IllegalArgumentException ex) {
-                player.yellowMessage("用法：@assist rapid on 10/20/40 技能ID | rapid off；仅支持已学海盗一转三个攻击技能。");
+                player.yellowMessage("用法：@assist rapid on 1–40 技能ID | rapid off；支持普通攻击与已学主动技能。");
             }
             return;
         }

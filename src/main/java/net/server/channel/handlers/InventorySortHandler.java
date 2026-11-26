@@ -338,7 +338,12 @@ public final class InventorySortHandler extends AbstractPacketHandler {
             inventory.unlockInventory();
         }
 
-        c.sendPacket(PacketCreator.modifyInventory(true, mods));
+        // The v83 operation count is one byte. Send removals before additions
+        // across packet boundaries when the inventory holds more than 127 items.
+        for (int start = 0; start < mods.size(); start += 192) {
+            int end = Math.min(start + 192, mods.size());
+            c.sendPacket(PacketCreator.modifyInventory(true, mods.subList(start, end)));
+        }
         c.sendPacket(PacketCreator.finishedSort2(invType));
         c.sendPacket(PacketCreator.enableActions());
     }

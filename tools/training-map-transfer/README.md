@@ -3,7 +3,9 @@
 `src/main/java/server/TrainingMapTransfer.java` implements the map-transfer lifecycle,
 with the `Actor` adapter tested by `TrainingMapTransferTest`. It snapshots confirmed
 in-session state before the old map removes a player, restores protection before
-joining the destination, then resumes timers after the client confirms arrival.
+joining the destination, then resumes pet/attack timers after the client confirms arrival. Monster vacuum
+is stopped before every transfer and never resumes automatically; it must be enabled
+again explicitly in the destination map.
 Death, logout and the explicit stop command discard pending restoration. Silence
 remains a map rule; an unchecked source never disables another destination's rule.
 

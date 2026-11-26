@@ -67,6 +67,39 @@ class ShopInventoryActionsTest {
     }
 
     @Test
+    void rechargeFillsAnEmptyStarStackAndChargesOnlyOnce() {
+        Item stars = item(2070018, 1, 0);
+        when(ii.getSlotMax(client, 2070018)).thenReturn((short) 950);
+        when(ii.getUnitPrice(2070018)).thenReturn(0.5);
+        when(chr.getMeso()).thenReturn(500);
+        Shop shop = mock(Shop.class, CALLS_REAL_METHODS);
+
+        shop.recharge(client, (short) 1);
+        shop.recharge(client, (short) 1);
+
+        assertEquals(950, stars.getQuantity());
+        verify(chr).forceUpdateItem(stars);
+        verify(chr).gainMeso(-475, false, true, false);
+    }
+
+    @Test
+    void rechargePreservesQuantityWhenFundsAreShortAndSkipsOrdinaryItems() {
+        Item bullets = item(2331000, 1, 799);
+        Item potion = item(2000000, 2, 1);
+        when(ii.getSlotMax(client, 2331000)).thenReturn((short) 800);
+        when(ii.getUnitPrice(2331000)).thenReturn(0.5);
+        Shop shop = mock(Shop.class, CALLS_REAL_METHODS);
+
+        shop.recharge(client, (short) 1);
+        shop.recharge(client, (short) 2);
+
+        assertEquals(799, bullets.getQuantity());
+        assertEquals(1, potion.getQuantity());
+        verify(chr, never()).forceUpdateItem(any());
+        verify(chr, never()).gainMeso(anyInt(), anyBoolean(), anyBoolean(), anyBoolean());
+    }
+
+    @Test
     void lockIsIdempotentAndUnlockPreservesOtherFlags() {
         Item item = item(2000000, 1, 10);
         item.setFlag(ItemConstants.UNTRADEABLE);

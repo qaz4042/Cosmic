@@ -414,7 +414,7 @@ public class PacketCreator {
                 if (pos < 0) {
                     pos *= -1;
                 }
-                p.writeShort(pos > 100 ? pos - 100 : pos);
+                p.writeShort(item.getPosition() <= -100 ? pos - 100 : pos);
             } else {
                 p.writeByte(pos);
             }

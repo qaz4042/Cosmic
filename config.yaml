@@ -419,6 +419,7 @@ server:
     #Pet Hunger Configuration
     PETS_NEVER_HUNGRY: false        #If true, pets and mounts will never grow hungry.
     GM_PETS_NEVER_HUNGRY: true      #If true, pets and mounts owned by GMs will never grow hungry.
+    PET_AUTO_FEED: true              #Feed hungry active pets with regular Pet Food from the USE inventory.
 
     #Event Configuration
     EVENT_MAX_GUILD_QUEUE: 10           #Max number of guilds in queue for GPQ.

@@ -13,7 +13,7 @@ class TrainingMapTransferTest {
         when(p.getTrainingAutoSkill()).thenReturn(-1);
         return p;
     }
-    @Test void protectionPrecedesArrivalAndActivitiesResumeOnceAtNewAnchor() {
+    @Test void protectionAndOtherActivitiesResumeButVacuumStopsBeforeArrival() {
         Object from=new Object(), to=new Object();
         var p=player(from);
         when(p.isTrainingInvulnerable()).thenReturn(true);
@@ -24,6 +24,7 @@ class TrainingMapTransferTest {
         when(p.startTrainingVacuum()).thenReturn(true);
         when(p.setTrainingPetVacuum(true)).thenReturn(true);
         TrainingMapTransfer.prepare(p,to);
+        verify(p).stopTrainingVacuum();
         TrainingMapTransfer.enter(p); // stale destination / old map
         verify(p,never()).setTrainingInvulnerable(true);
         when(p.getTrainingMapKey()).thenReturn(to);
@@ -33,7 +34,7 @@ class TrainingMapTransferTest {
         verify(p,never()).startTrainingVacuum();
         TrainingMapTransfer.complete(p);
         TrainingMapTransfer.complete(p);
-        verify(p).startTrainingVacuum();
+        verify(p,never()).startTrainingVacuum();
         verify(p).setTrainingPetVacuum(true);
         verify(p).setTrainingAutoSkill(5001002);
     }
@@ -60,7 +61,7 @@ class TrainingMapTransferTest {
         TrainingMapTransfer.prepare(p,to); when(p.getTrainingMapKey()).thenReturn(to);
         TrainingMapTransfer.enter(p); TrainingMapTransfer.complete(p);
         verify(p,never()).setTrainingSilenceEnabled(false);
-        verify(p,times(2)).yellowMessage(anyString());
+        verify(p).yellowMessage(contains("宠吸"));
     }
     @Test void chainedWarpsKeepPendingActivitiesUntilFinalArrival() {
         Object from=new Object(),mid=new Object(),to=new Object();var p=player(from);
@@ -70,6 +71,7 @@ class TrainingMapTransferTest {
         when(p.isTrainingVacuumActive()).thenReturn(false); // old task was cancelled
         TrainingMapTransfer.prepare(p,to);when(p.getTrainingMapKey()).thenReturn(to);
         TrainingMapTransfer.enter(p); TrainingMapTransfer.complete(p);
-        verify(p).startTrainingVacuum();
+        verify(p,never()).startTrainingVacuum();
+        verify(p,times(2)).stopTrainingVacuum();
     }
 }

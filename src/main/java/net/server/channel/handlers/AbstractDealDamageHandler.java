@@ -121,6 +121,9 @@ public abstract class AbstractDealDamageHandler extends AbstractPacketHandler {
         public Map<Integer, AttackTarget> targets;
         public boolean ranged, magic;
         public int speed = 4;
+        public boolean hasSelectedStar;
+        public short selectedStarSlot;
+        public int selectedStarId;
         public Point position = new Point();
         public List<Integer> explodedMesos;
         public Short attackDelay;
@@ -605,7 +608,14 @@ public abstract class AbstractDealDamageHandler extends AbstractPacketHandler {
             ret.speed = p.readByte();
             p.readByte();
             ret.rangedirection = p.readByte();
-            p.skip(7);
+            // OpenStory can identify the actual throwing-star stack in these seven bytes.
+            ret.hasSelectedStar = p.readUnsignedByte() == 0xA7;
+            if (ret.hasSelectedStar) {
+                ret.selectedStarSlot = p.readShort();
+                ret.selectedStarId = p.readInt();
+            } else {
+                p.skip(6);
+            }
             if (ret.skill == Bowmaster.HURRICANE || ret.skill == Marksman.PIERCING_ARROW || ret.skill == Corsair.RAPID_FIRE || ret.skill == WindArcher.HURRICANE) {
                 p.skip(4);
             }

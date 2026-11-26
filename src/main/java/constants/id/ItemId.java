@@ -186,6 +186,7 @@ public class ItemId {
 
     // Pet equip
     public static final int MESO_MAGNET = 1812000;
+    public static final int PET_FOOD = 2120000;
     public static final int ITEM_POUCH = 1812001;
     public static final int ITEM_IGNORE = 1812007;
 

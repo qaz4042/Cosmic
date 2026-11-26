@@ -25,7 +25,7 @@ public final class JobSwitchEquipment implements AutoCloseable {
             var items = new ArrayList<>(worn.list());
             items.sort(Comparator.comparingInt(item -> item.getPosition()));
             List<Short> free = new ArrayList<>();
-            for (short slot = 1; slot <= Byte.toUnsignedInt(bag.getSlotLimit()); slot++)
+            for (short slot = 1; slot <= bag.getSlotLimit(); slot++)
                 if (bag.getItem(slot) == null) free.add(slot);
             if (free.size() < items.size())
                 throw new IllegalArgumentException("装备栏空间不足：自动卸下全部装备需要 " + items.size()

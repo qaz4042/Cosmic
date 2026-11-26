@@ -44,8 +44,6 @@ import constants.skills.ThunderBreaker;
 import constants.skills.WindArcher;
 import net.packet.InPacket;
 import net.packet.Packet;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import server.ItemInformationProvider;
 import server.StatEffect;
 import tools.PacketCreator;
@@ -55,7 +53,6 @@ import static java.util.concurrent.TimeUnit.SECONDS;
 
 
 public final class RangedAttackHandler extends AbstractDealDamageHandler {
-    private static final Logger log = LoggerFactory.getLogger(RangedAttackHandler.class);
 
     @Override
     public void handlePacket(InPacket p, Client c) {
@@ -112,12 +109,14 @@ public final class RangedAttackHandler extends AbstractDealDamageHandler {
             }
         } else {
             Item weapon = chr.getInventory(InventoryType.EQUIPPED).getItem((short) -11);
-            WeaponType type = ItemInformationProvider.getInstance().getWeaponType(weapon.getItemId());
+            if (weapon == null) {
+                return;
+            }
+            ItemInformationProvider ii = ItemInformationProvider.getInstance();
+            WeaponType type = ii.getWeaponType(weapon.getItemId());
             if (type == WeaponType.NOT_A_WEAPON) {
                 return;
             }
-            short slot = -1;
-            int projectile = 0;
             short bulletCount = 1;
             StatEffect effect = null;
             if (attack.skill != 0) {
@@ -145,56 +144,16 @@ public final class RangedAttackHandler extends AbstractDealDamageHandler {
             if (hasShadowPartner) {
                 bulletCount *= 2;
             }
-            Inventory inv = chr.getInventory(InventoryType.USE);
-            for (short i = 1; i <= inv.getSlotLimit(); i++) {
-                Item item = inv.getItem(i);
-                if (item != null) {
-                    int id = item.getItemId();
-                    slot = item.getPosition();
-
-                    boolean bow = ItemConstants.isArrowForBow(id);
-                    boolean cbow = ItemConstants.isArrowForCrossBow(id);
-                    if (item.getQuantity() >= bulletCount) { //Fixes the bug where you can't use your last arrow.
-                        if (type == WeaponType.CLAW && ItemConstants.isThrowingStar(id) && weapon.getItemId() != ItemId.MAGICAL_MITTEN) {
-                            if (((id == ItemId.HWABI_THROWING_STARS || id == ItemId.BALANCED_FURY) && chr.getLevel() < 70) || (id == ItemId.CRYSTAL_ILBI_THROWING_STARS && chr.getLevel() < 50)) {
-                            } else {
-                                projectile = id;
-                                break;
-                            }
-                        } else if ((type == WeaponType.GUN && ItemConstants.isBullet(id))) {
-                            if (id == ItemId.BLAZE_CAPSULE || id == ItemId.GLAZE_CAPSULE) {
-                                if (chr.getLevel() >= 70) {
-                                    projectile = id;
-                                    break;
-                                }
-                            } else if (chr.getLevel() > (id % 10) * 20 + 9) {
-                                projectile = id;
-                                break;
-                            }
-                        } else if ((type == WeaponType.BOW && bow) || (type == WeaponType.CROSSBOW && cbow) || (weapon.getItemId() == ItemId.MAGICAL_MITTEN && (bow || cbow))) {
-                            projectile = id;
-                            break;
-                        }
-                    }
-                }
-            }
             boolean soulArrow = chr.getBuffedValue(BuffStat.SOULARROW) != null;
             boolean shadowClaw = chr.getBuffedValue(BuffStat.SHADOW_CLAW) != null;
-            if (projectile != 0) {
-                if (!soulArrow && !shadowClaw && attack.skill != 11101004 && attack.skill != 15111007 && attack.skill != 14101006) {
-                    short bulletConsume = bulletCount;
-
-                    if (effect != null && effect.getBulletConsume() != 0) {
-                        bulletConsume = (byte) (effect.getBulletConsume() * (hasShadowPartner ? 2 : 1));
-                    }
-
-                    if (slot < 0) {
-                        log.warn("<ERROR> Projectile to use was unable to be found.");
-                    } else {
-                        InventoryManipulator.removeFromSlot(c, InventoryType.USE, slot, bulletConsume, false, true);
-                    }
-                }
+            int bulletConsume = effect != null && effect.getBulletConsume() != 0
+                    ? effect.getBulletConsume() * (hasShadowPartner ? 2 : 1) : bulletCount;
+            if (soulArrow || shadowClaw || attack.skill == 11101004 || attack.skill == 15111007 || attack.skill == 14101006) {
+                bulletConsume = 0;
             }
+
+            int projectile = consumeProjectile(c, ii, type, weapon.getItemId() == ItemId.MAGICAL_MITTEN,
+                    attack, bulletCount, bulletConsume);
 
             if (projectile != 0 || soulArrow || attack.skill == 11101004 || attack.skill == 15111007 || attack.skill == 14101006 || attack.skill == 4111004 || attack.skill == 13101005) {
                 int visProjectile = projectile; //visible projectile sent to players
@@ -255,5 +214,59 @@ public final class RangedAttackHandler extends AbstractDealDamageHandler {
                 applyAttack(attack, chr, bulletCount);
             }
         }
+    }
+
+    static int consumeProjectile(Client client, ItemInformationProvider ii, WeaponType weapon, boolean magicalMitten,
+                                 AttackInfo attack, int attackCount, int consumeCount) {
+        Character player = client.getPlayer();
+        Inventory inventory = player.getInventory(InventoryType.USE);
+        inventory.lockInventory();
+        try {
+            int requiredCount = Math.max(1, Math.max(attackCount, consumeCount));
+            Item ammo = findProjectile(inventory, ii, player.getLevel(), weapon, magicalMitten, attack, requiredCount);
+            if (ammo == null) {
+                return 0;
+            }
+            if (consumeCount > 0) {
+                InventoryManipulator.removeFromSlot(client, InventoryType.USE, ammo.getPosition(), (short) consumeCount, false, true);
+            }
+            return ammo.getItemId();
+        } finally {
+            inventory.unlockInventory();
+        }
+    }
+
+    private static Item findProjectile(Inventory inventory, ItemInformationProvider ii, int level, WeaponType weapon,
+                               boolean magicalMitten, AttackInfo attack, int requiredCount) {
+        if (attack.hasSelectedStar) {
+            if (weapon != WeaponType.CLAW || magicalMitten || !ItemConstants.isThrowingStar(attack.selectedStarId)
+                    || attack.selectedStarSlot <= 0 || attack.selectedStarSlot > inventory.getSlotLimit()) {
+                return null;
+            }
+            Item item = inventory.getItem(attack.selectedStarSlot);
+            return item != null && item.getItemId() == attack.selectedStarId && item.getQuantity() >= requiredCount
+                    && level >= ii.getItemLevelReq(item.getItemId()) ? item : null;
+        }
+
+        for (short slot = 1; slot <= inventory.getSlotLimit(); slot++) {
+            Item item = inventory.getItem(slot);
+            if (item == null || item.getQuantity() < requiredCount) {
+                continue;
+            }
+
+            int id = item.getItemId();
+            boolean matches = switch (weapon) {
+                case CLAW -> magicalMitten ? ItemConstants.isArrowForBow(id) || ItemConstants.isArrowForCrossBow(id)
+                        : ItemConstants.isThrowingStar(id);
+                case GUN -> ItemConstants.isBullet(id);
+                case BOW -> ItemConstants.isArrowForBow(id);
+                case CROSSBOW -> ItemConstants.isArrowForCrossBow(id);
+                default -> false;
+            };
+            if (matches && level >= ii.getItemLevelReq(id)) {
+                return item;
+            }
+        }
+        return null;
     }
 }

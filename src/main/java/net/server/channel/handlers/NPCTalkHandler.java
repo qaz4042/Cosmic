@@ -74,7 +74,9 @@ public final class NPCTalkHandler extends AbstractPacketHandler {
                     boolean hasNpcScript = NPCScriptManager.getInstance().start(c, npc.getId(), oid, null);
                     if (!hasNpcScript) {
                         if (!npc.hasShop()) {
-                            log.warn("NPC {} ({}) is not coded", npc.getName(), npc.getId());
+                            log.debug("NPC {} ({}) has no dialogue or shop", npc.getName(), npc.getId());
+                            c.getPlayer().yellowMessage("该 NPC 目前没有可用的对话。");
+                            c.sendPacket(PacketCreator.enableActions());
                             return;
                         } else if (c.getPlayer().getShop() != null) {
                             c.sendPacket(PacketCreator.enableActions());

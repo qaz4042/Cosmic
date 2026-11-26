@@ -11,9 +11,9 @@ public final class TrainingRapidCombat {
     private TrainingRapidCombat() {}
     private static final Map<Character, Session> sessions = new WeakHashMap<>();
     public static boolean supported(int skill) {
-        return skill == 5001001 || skill == 5001002 || skill == 5001003;
+        return skill == 0 || (skill > 0 && skill % 10000 >= 1000);
     }
-    public static boolean validRate(int rate) { return rate == 10 || rate == 20 || rate == 40; }
+    public static boolean validRate(int rate) { return rate >= 1 && rate <= 40; }
 
     // Capacity two absorbs minor packet jitter; idle time cannot accumulate a burst.
     public static final class Gate {
@@ -46,7 +46,7 @@ public final class TrainingRapidCombat {
     public static synchronized void start(Character player, int skill, int rate) {
         if (!supported(skill) || !validRate(rate) || !player.isAlive()
                 || !player.isLoggedin() || player.isChangingMaps() || player.getMap() == null
-                || player.getSkillLevel(skill) <= 0) throw new IllegalArgumentException("rapid");
+                || (skill != 0 && player.getSkillLevel(skill) <= 0)) throw new IllegalArgumentException("rapid");
         Session old = current(player);
         if (old == null || old.skill != skill || old.rate != rate)
             sessions.put(player, new Session(player.getMap(), skill, rate));
@@ -61,6 +61,10 @@ public final class TrainingRapidCombat {
         return s;
     }
     public static synchronized boolean active(Character player) { return current(player) != null; }
+    public static synchronized boolean selected(Character player, int skill) {
+        Session session = current(player);
+        return session != null && session.skill == skill;
+    }
     /** Called before costs/damage; only the selected attack is allowed during fast mode. */
     public static synchronized boolean allowAttack(Character player, int skill) {
         Session s = current(player);

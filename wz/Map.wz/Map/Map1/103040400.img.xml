@@ -2304,7 +2304,7 @@
       <int name="tm" value="999999999"/>
       <string name="tn" value=""/>
       <int name="horizontalImpact" value="0"/>
-      <string name="script" value="Depart_topFloor"/>
+      <string name="script" value="Depart_TopFloor"/>
       <int name="hideTooltip" value="0"/>
       <int name="onlyOnce" value="0"/>
       <int name="delay" value="0"/>

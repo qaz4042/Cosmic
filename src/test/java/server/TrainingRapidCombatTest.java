@@ -8,7 +8,7 @@ import static org.mockito.Mockito.*;
 
 class TrainingRapidCombatTest {
     @Test void ratesRemainStableAndIdleCannotAccumulateAnUnlimitedBurst() {
-        for (int rate : new int[]{10,20,40}) {
+        for (int rate : new int[]{1,10,17,20,40}) {
             TrainingRapidCombat.Gate gate = new TrainingRapidCombat.Gate(rate,0);
             int accepted=0;
             for (long now=0;now<10_000_000_000L;now+=1_000_000L)
@@ -58,10 +58,17 @@ class TrainingRapidCombatTest {
             assertFalse(TrainingRapidCombat.active(p));
         }
     }
-    @Test void onlyLearnedSupportedSkillsAndThreeRatesCanStart() {
+    @Test void onlyLearnedSupportedSkillsAndRatesWithinRangeCanStart() {
         Character p=player();
         assertThrows(IllegalArgumentException.class,()->TrainingRapidCombat.start(p,5001002,20));
-        assertThrows(IllegalArgumentException.class,()->TrainingRapidCombat.start(p,0,20));
+        TrainingRapidCombat.start(p,0,20);
+        assertTrue(TrainingRapidCombat.allowAttack(p,0));
+        assertTrue(TrainingRapidCombat.supported(4001344));
+        assertTrue(TrainingRapidCombat.supported(3121004));
+        assertFalse(TrainingRapidCombat.supported(4100000));
+        when(p.getSkillLevel(4101004)).thenReturn(1);
+        TrainingRapidCombat.start(p,4101004,17);
+        assertTrue(TrainingRapidCombat.allowAttack(p,4101004));
         assertThrows(IllegalArgumentException.class,()->TrainingRapidCombat.start(p,5001001,60));
         when(p.isAlive()).thenReturn(false);
         assertThrows(IllegalArgumentException.class,()->TrainingRapidCombat.start(p,5001001,20));

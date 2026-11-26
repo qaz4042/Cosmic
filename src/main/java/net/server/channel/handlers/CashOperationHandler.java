@@ -153,47 +153,46 @@ public final class CashOperationHandler extends AbstractPacketHandler {
                     }
                     c.sendPacket(PacketCreator.showWishList(chr, true));
                 } else if (action == 0x06) { // Increase Inventory Slots
-                    p.skip(1);
-                    int cash = p.readInt();
-                    byte mode = p.readByte();
-                    if (mode == 0) {
-                        byte type = p.readByte();
-                        if (cs.getCash(cash) < 4000) {
-                            c.enableCSActions();
-                            return;
-                        }
-                        int qty = 4;
-                        if (!chr.canGainSlots(type, qty)) {
-                            c.enableCSActions();
-                            return;
-                        }
-                        cs.gainCash(cash, -4000);
-                        if (chr.gainSlots(type, qty, false)) {
-                            c.sendPacket(PacketCreator.showBoughtInventorySlots(type, chr.getSlots(type)));
-                            c.sendPacket(PacketCreator.showCash(chr));
-                        } else {
-                            log.warn("Could not add {} slots of type {} for chr {}", qty, type, Character.makeMapleReadable(chr.getName()));
-                        }
-                    } else {
-                        CashItem cItem = CashItemFactory.getItem(p.readInt());
-                        int type = (cItem.getItemId() - 9110000) / 1000;
-                        if (!canBuy(chr, cItem, cs.getCash(cash))) {
-                            c.enableCSActions();
-                            return;
-                        }
-                        int qty = 8;
-                        if (!chr.canGainSlots(type, qty)) {
-                            c.enableCSActions();
-                            return;
-                        }
-                        cs.gainCash(cash, cItem, chr.getWorld());
-                        if (chr.gainSlots(type, qty, false)) {
-                            c.sendPacket(PacketCreator.showBoughtInventorySlots(type, chr.getSlots(type)));
-                            c.sendPacket(PacketCreator.showCash(chr));
-                        } else {
-                            log.warn("Could not add {} slots of type {} for chr {}", qty, type, Character.makeMapleReadable(chr.getName()));
-                        }
+                    if (p.available() < 7) {
+                        return;
                     }
+                    p.skip(1);
+                    int currency = p.readInt();
+                    byte mode = p.readByte();
+                    int type;
+                    int quantity;
+                    int price;
+                    if (mode == 0) {
+                        type = p.readByte();
+                        quantity = 4;
+                        price = 4000;
+                    } else {
+                        if (p.available() < Integer.BYTES) {
+                            return;
+                        }
+                        CashItem item = CashItemFactory.getItem(p.readInt());
+                        if (!canBuy(chr, item, cs.getCash(currency))) {
+                            c.sendPacket(PacketCreator.showCashShopMessage((byte) 0xA5));
+                            c.enableCSActions();
+                            return;
+                        }
+                        int itemId = item.getItemId();
+                        type = (itemId - 9110000) / 1000;
+                        if (itemId < 9111000 || itemId >= 9115000) {
+                            c.enableCSActions();
+                            return;
+                        }
+                        quantity = 8;
+                        price = item.getPrice();
+                    }
+                    if (!chr.buyInventorySlots(type, quantity, currency, price)) {
+                        byte reason = (byte) (cs.getCash(currency) < price ? 0xA5 : 0xA6);
+                        c.sendPacket(PacketCreator.showCashShopMessage(reason));
+                        c.enableCSActions();
+                        return;
+                    }
+                    c.sendPacket(PacketCreator.showBoughtInventorySlots(type, chr.getSlots(type)));
+                    c.sendPacket(PacketCreator.showCash(chr));
                 } else if (action == 0x07) { // Increase Storage Slots
                     p.skip(1);
                     int cash = p.readInt();

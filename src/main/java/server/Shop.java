@@ -243,15 +243,17 @@ public class Shop {
 
     public void recharge(Client c, short slot) {
         ItemInformationProvider ii = ItemInformationProvider.getInstance();
-        Item item = c.getPlayer().getInventory(InventoryType.USE).getItem(slot);
-        if (item == null || !ItemConstants.isRechargeable(item.getItemId())) {
-            return;
-        }
-        short slotMax = ii.getSlotMax(c, item.getItemId());
-        if (item.getQuantity() < 0) {
-            return;
-        }
-        if (item.getQuantity() < slotMax) {
+        var inventory = c.getPlayer().getInventory(InventoryType.USE);
+        inventory.lockInventory();
+        try {
+            Item item = inventory.getItem(slot);
+            if (item == null || !ItemConstants.isRechargeable(item.getItemId()) || item.getQuantity() < 0) {
+                return;
+            }
+            short slotMax = ii.getSlotMax(c, item.getItemId());
+            if (item.getQuantity() >= slotMax) {
+                return;
+            }
             int price = (int) Math.ceil(ii.getUnitPrice(item.getItemId()) * (slotMax - item.getQuantity()));
             if (c.getPlayer().getMeso() >= price) {
                 item.setQuantity(slotMax);
@@ -261,6 +263,8 @@ public class Shop {
             } else {
                 c.sendPacket(PacketCreator.shopTransaction((byte) 0x2));
             }
+        } finally {
+            inventory.unlockInventory();
         }
     }
 

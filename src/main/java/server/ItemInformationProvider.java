@@ -583,6 +583,10 @@ public class ItemInformationProvider {
     }
 
     public Integer getEquipLevelReq(int itemId) {
+        return getItemLevelReq(itemId);
+    }
+
+    public int getItemLevelReq(int itemId) {
         if (equipLevelReqCache.containsKey(itemId)) {
             return equipLevelReqCache.get(itemId);
         }

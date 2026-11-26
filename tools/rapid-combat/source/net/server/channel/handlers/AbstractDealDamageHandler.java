@@ -156,8 +156,8 @@ public abstract class AbstractDealDamageHandler extends AbstractPacketHandler {
         final MapleMap map = player.getMap();
         if (server.TrainingRapidCombat.active(player) &&
                 (!server.TrainingAssist.isAllowed(map) || player.getTrainingAutoSkill() != attack.skill
-                || player.getSkillLevel(attack.skill) <= 0
-                || player.getMp() < SkillFactory.getSkill(attack.skill).getEffect(player.getSkillLevel(attack.skill)).getMpCon())) {
+                || (attack.skill != 0 && (player.getSkillLevel(attack.skill) <= 0
+                || player.getMp() < SkillFactory.getSkill(attack.skill).getEffect(player.getSkillLevel(attack.skill)).getMpCon())))) {
             player.setTrainingAutoSkill(-1);
             server.TrainingRapidCombat.sendState(player);
             return;
