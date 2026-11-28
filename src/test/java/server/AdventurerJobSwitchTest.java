@@ -88,19 +88,11 @@ class AdventurerJobSwitchTest {
         verify(p, never()).changeJob(any(Job.class));
     }
 
-    @Test void combatAndRestrictedMapsBlockSwitchAtFinalConfirmation() {
+    @Test void ordinaryMapsAllowSwitchWhenEquipmentFits() {
         Character p = eligible();
         when(p.getMap().isTown()).thenReturn(false);
         assertEquals(0, AdventurerJobSwitch.status(p));
-        when(p.getJobSwitchQuietSeconds()).thenReturn(18);
-        assertEquals(1, AdventurerJobSwitch.status(p));
-        assertTrue(AdventurerJobSwitch.rejection(p, 120).contains("18 秒"));
-        doCallRealMethod().when(p).setJob(any(Job.class));
-        doCallRealMethod().when(p).switchAdventurerBranch(anyInt(), anyInt(), anyBoolean(), anyInt(), anyInt());
-        p.setJob(Job.FIGHTER);
-        assertTrue(p.switchAdventurerBranch(120, 110, false, 0, 0).contains("18 秒"));
-        verify(p, never()).cancelAllBuffs(anyBoolean());
-        when(p.getJobSwitchQuietSeconds()).thenReturn(0);
+        assertNull(AdventurerJobSwitch.rejection(p, 120));
         when(p.getMap().allowsTeleportRock()).thenReturn(false);
         assertEquals(0, AdventurerJobSwitch.status(p));
         when(p.getMap().allowsTeleportRock()).thenReturn(true);
@@ -112,14 +104,11 @@ class AdventurerJobSwitchTest {
         assertEquals(4, AdventurerJobSwitch.status(p));
     }
 
-    @Test void existingSkillCooldownDoesNotBlockQuietCharacter() {
+    @Test void existingSkillCooldownDoesNotBlockSwitch() {
         Character p = eligible();
         when(p.getAllCooldowns()).thenReturn(List.of(mock(net.server.PlayerCoolDownValueHolder.class)));
         assertEquals(0, AdventurerJobSwitch.status(p));
         assertNull(AdventurerJobSwitch.rejection(p, 120));
-        when(p.getJobSwitchQuietSeconds()).thenReturn(1);
-        assertEquals(1, AdventurerJobSwitch.status(p));
-        assertNotNull(AdventurerJobSwitch.rejection(p, 120));
     }
 
     private Character eligible() {

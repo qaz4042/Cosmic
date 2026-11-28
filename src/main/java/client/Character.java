@@ -467,10 +467,6 @@ public class Character extends AbstractCharacterObject implements server.Trainin
     private long loginTime;
     private boolean chasing = false;
 
-    private final server.JobSwitchQuietPeriod jobSwitchQuietPeriod = new server.JobSwitchQuietPeriod();
-
-    public void markJobSwitchActivity() { jobSwitchQuietPeriod.touch(); }
-    public int getJobSwitchQuietSeconds() { return jobSwitchQuietPeriod.remainingSeconds(); }
 
     private Character() {
         super.setListener(new AbstractCharacterListener() {
@@ -1337,7 +1333,6 @@ public class Character extends AbstractCharacterObject implements server.Trainin
             return "保存失败，职业与技能点已还原，请稍后重试（增益状态已解除）。";
         }
         equipment.commit(this);
-        markJobSwitchActivity();
         updatePartySearchAvailability(true);
         previousSkills.forEach((skill, entry) -> {
             if (server.AdventurerJobSwitch.branchSkill(skill.getId()))
@@ -1985,7 +1980,6 @@ public class Character extends AbstractCharacterObject implements server.Trainin
             return;
         }
 
-        markJobSwitchActivity();
         this.mapTransitioning.set(true);
         server.TrainingMapTransfer.prepare(this, to);
 
@@ -9140,7 +9134,6 @@ public class Character extends AbstractCharacterObject implements server.Trainin
     }
 
     private void hpChangeAction(int oldHp) {
-        if (oldHp > getHp()) markJobSwitchActivity();
         boolean playerDied = false;
         if (hp <= 0) {
             if (oldHp > hp) {

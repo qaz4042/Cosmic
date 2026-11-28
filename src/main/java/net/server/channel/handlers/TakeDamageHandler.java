@@ -67,7 +67,6 @@ public final class TakeDamageHandler extends AbstractPacketHandler {
         List<Character> banishPlayers = new ArrayList<>();
 
         Character chr = c.getPlayer();
-        chr.markJobSwitchActivity();
         if (chr.isTrainingInvulnerable()) {
             // Reconcile locally predicted HP/MP without applying damage or hit side effects.
             c.sendPacket(PacketCreator.updatePlayerStats(new ArrayList<>(List.of(

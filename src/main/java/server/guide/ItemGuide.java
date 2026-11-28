@@ -1,0 +1,200 @@
+package server.guide;
+
+import constants.inventory.ItemConstants;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import provider.Data;
+import provider.DataDirectoryEntry;
+import provider.DataProvider;
+import provider.DataProviderFactory;
+import provider.DataTool;
+import provider.wz.WZFiles;
+import server.ItemInformationProvider;
+import server.maps.MapFactory;
+import tools.DatabaseConnection;
+
+import java.sql.SQLException;
+import java.text.Normalizer;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeSet;
+import java.util.concurrent.CompletableFuture;
+
+public final class ItemGuide {
+    private static final Logger log = LoggerFactory.getLogger(ItemGuide.class);
+
+    private ItemGuide() {
+    }
+
+    private record Item(int id, String name, int group) {
+    }
+
+    public record Drop(int monsterId, String name, boolean questOnly) {
+    }
+
+    public record Location(int id, String street, String name) {
+    }
+
+    private static final class Catalog {
+        private static final List<Item> ITEMS = ItemInformationProvider.getInstance().getAllItems().stream()
+                .filter(pair -> !pair.getRight().isBlank() && !pair.getRight().equals("NO-NAME"))
+                .map(pair -> new Item(pair.getLeft(), normalize(pair.getRight()), group(pair.getLeft())))
+                .sorted(java.util.Comparator.comparingInt(Item::id))
+                .distinct()
+                .toList();
+
+        private static final Data MONSTERS = DataProviderFactory.getDataProvider(WZFiles.STRING).getData("Mob.img");
+    }
+
+    private static int group(int itemId) {
+        return switch (itemId / 1_000_000) {
+            case 1 -> {
+                int kind = itemId / 10_000;
+                if (ItemConstants.isWeapon(itemId)) {
+                    yield 11;
+                }
+                if ((kind >= 101 && kind <= 103) || (kind >= 111 && kind <= 114)) {
+                    yield 13;
+                }
+                yield (kind >= 100 && kind <= 110) ? 12 : 19;
+            }
+            case 2 -> switch (itemId / 10_000) {
+                case 200, 201, 202, 205 -> 21;
+                case 204, 234 -> 22;
+                case 228, 229 -> 23;
+                case 206, 207, 233 -> 24;
+                default -> 29;
+            };
+            case 3 -> itemId / 10_000 == 301 ? 31 : 39;
+            case 4 -> switch (itemId / 10_000) {
+                case 400, 401, 402, 426 -> 41;
+                case 403 -> 42;
+                default -> 49;
+            };
+            case 5 -> itemId / 10_000 == 500 ? 51 : 59;
+            default -> 0;
+        };
+    }
+
+    private static String normalize(String name) {
+        return Normalizer.normalize(name.strip(), Normalizer.Form.NFKC).toLowerCase(Locale.ROOT);
+    }
+
+    public static List<Integer> search(int category, int subgroup, String query) {
+        String keyword = normalize(query);
+        if (keyword.length() > 50) {
+            return List.of();
+        }
+        return Catalog.ITEMS.stream()
+                .filter(item -> category == 0 || item.group() / 10 == category)
+                .filter(item -> subgroup == 0 || item.group() == subgroup)
+                .filter(item -> item.name().contains(keyword) || Integer.toString(item.id()).equals(keyword))
+                .map(Item::id)
+                .toList();
+    }
+
+    public static List<Drop> drops(int itemId) throws SQLException {
+        List<Drop> drops = new ArrayList<>();
+        try (var connection = DatabaseConnection.getConnection();
+             var statement = connection.prepareStatement("""
+                     SELECT dropperid, MIN(questid) AS min_quest
+                     FROM drop_data
+                     WHERE itemid = ? AND chance > 0 AND maximum_quantity > 0
+                     GROUP BY dropperid
+                     ORDER BY dropperid
+                     """)) {
+            statement.setInt(1, itemId);
+            try (var rows = statement.executeQuery()) {
+                while (rows.next()) {
+                    int monsterId = rows.getInt("dropperid");
+                    String name = DataTool.getString(monsterId + "/name", Catalog.MONSTERS, "");
+                    if (!name.isBlank()) {
+                        drops.add(new Drop(monsterId, name, rows.getInt("min_quest") > 0));
+                    }
+                }
+            }
+        }
+        return drops;
+    }
+
+    private static final class SpawnIndex {
+        private static final CompletableFuture<Map<Integer, Set<Integer>>> MAPS =
+                CompletableFuture.supplyAsync(ItemGuide::loadSpawnIndex).whenComplete((index, error) -> {
+                    if (error != null) {
+                        log.error("Could not index item guide spawn maps", error);
+                    }
+                });
+    }
+
+    public static void warmSpawnIndex() {
+        SpawnIndex.MAPS.isDone();
+    }
+
+    /** Returns null while the WZ index is being built. */
+    public static List<Location> locations(int monsterId, int world) throws SQLException {
+        Map<Integer, Set<Integer>> index = SpawnIndex.MAPS.getNow(null);
+        if (index == null) {
+            return null;
+        }
+        Set<Integer> ids = new TreeSet<>(index.getOrDefault(monsterId, Set.of()));
+        try (var connection = DatabaseConnection.getConnection();
+             var statement = connection.prepareStatement(
+                     "SELECT DISTINCT map FROM plife WHERE type = 'm' AND life = ? AND world = ?")) {
+            statement.setInt(1, monsterId);
+            statement.setInt(2, world);
+            try (var rows = statement.executeQuery()) {
+                while (rows.next()) {
+                    ids.add(rows.getInt("map"));
+                }
+            }
+        }
+        return ids.stream().map(id -> new Location(id, MapFactory.loadStreetName(id), MapFactory.loadPlaceName(id))).toList();
+    }
+
+    private static Map<Integer, Set<Integer>> loadSpawnIndex() {
+        DataProvider source = DataProviderFactory.getDataProvider(WZFiles.MAP);
+        DataDirectoryEntry maps = (DataDirectoryEntry) source.getRoot().getEntry("Map");
+        Map<Integer, Set<Integer>> monstersByMap = new HashMap<>();
+        Map<Integer, Integer> links = new HashMap<>();
+        for (var directory : maps.getSubdirectories()) {
+            if (!directory.getName().matches("Map[0-9]")) {
+                continue;
+            }
+            for (var file : directory.getFiles()) {
+                if (!file.getName().matches("[0-9]{9}\\.img")) {
+                    continue;
+                }
+                int mapId = Integer.parseInt(file.getName().substring(0, 9));
+                Data data = source.getData("Map/" + directory.getName() + "/" + file.getName());
+                Data info = data.getChildByPath("info");
+                String link = info == null ? "" : DataTool.getString("link", info, "");
+                if (!link.isEmpty()) {
+                    links.put(mapId, Integer.parseInt(link));
+                }
+                Data life = data.getChildByPath("life");
+                Set<Integer> monsters = new HashSet<>();
+                if (life != null) {
+                    for (Data entry : life) {
+                        if ("m".equals(DataTool.getString("type", entry, ""))) {
+                            monsters.add(Integer.parseInt(DataTool.getString("id", entry)));
+                        }
+                    }
+                }
+                monstersByMap.put(mapId, monsters);
+            }
+        }
+
+        Map<Integer, Set<Integer>> result = new HashMap<>();
+        monstersByMap.forEach((mapId, monsters) -> {
+            // MapleMap loads life from the linked map for aliases such as dojo stages.
+            Set<Integer> effective = monstersByMap.getOrDefault(links.getOrDefault(mapId, mapId), Set.of());
+            effective.forEach(monsterId -> result.computeIfAbsent(monsterId, ignored -> new HashSet<>()).add(mapId));
+        });
+        return result;
+    }
+}

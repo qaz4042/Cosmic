@@ -354,6 +354,7 @@ public class CommandsExecutor {
         addCommand("rates", RatesCommand.class);
         addCommand("jobswitch", client.command.commands.gm0.JobSwitchCommand.class);
         addCommand("jobadvance", client.command.commands.gm0.JobAdvanceCommand.class);
+        addCommand("itemguide", client.command.commands.gm0.ItemGuideCommand.class);
         addCommand("maptravel", client.command.commands.gm0.MapTravelCommand.class);
         addCommand("flyportal", client.command.commands.gm0.FlyPortalCommand.class);
         addCommand("assist", client.command.commands.gm0.AssistCommand.class);

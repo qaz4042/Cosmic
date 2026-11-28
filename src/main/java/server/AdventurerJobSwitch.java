@@ -1,9 +1,8 @@
 package server;
 
 import client.Character;
-import client.inventory.InventoryType;
 
-/** Restricted second-job respec policy. No job-advancement rewards. */
+/** Adventurer branch switch policy. No job-advancement rewards. */
 public final class AdventurerJobSwitch {
     private AdventurerJobSwitch() {}
 
@@ -34,7 +33,7 @@ public final class AdventurerJobSwitch {
         return branch(skill / 10000);
     }
 
-    // Stable status codes used by the skill-window button: ready, combat, unsupported, state, equipment.
+    // Status code 1 is reserved for compatibility with older clients.
     public static int status(Character player) {
         if (!branch(player.getJob().getId()) || player.getLevel() < 30) return 2;
         if (!player.isLoggedinWorld() || !player.isAlive() || player.isChangingMaps()
@@ -43,7 +42,6 @@ public final class AdventurerJobSwitch {
                 || player.getTrade() != null || player.getShop() != null
                 || player.getPlayerShop() != null || player.getMiniGame() != null
                 || player.getHiredMerchant() != null || player.getCashShop().isOpened()) return 3;
-        if (player.getJobSwitchQuietSeconds() > 0) return 1;
         if (!JobSwitchEquipment.hasRoom(player)) return 4;
         return 0;
     }
@@ -53,7 +51,6 @@ public final class AdventurerJobSwitch {
             return "仅支持冒险家同一大类内的分支互换（保持当前转数）。";
         if (target == player.getJob().getId()) return "你已经是这个职业。";
         return switch (status(player)) {
-            case 1 -> "请先脱战 30 秒，还需 " + player.getJobSwitchQuietSeconds() + " 秒。";
             case 2 -> "仅开放 30 级以上冒险家分支互换（保持当前转数）。";
             case 3 -> "请先结束交易或活动。";
             case 4 -> "装备栏空间不足，无法自动卸下全部装备，请先整理背包。";
