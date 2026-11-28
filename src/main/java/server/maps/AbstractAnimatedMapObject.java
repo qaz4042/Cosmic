@@ -52,6 +52,10 @@ public abstract class AbstractAnimatedMapObject extends AbstractMapObject implem
     }
 
     public InPacket getIdleMovement() {
+        return getIdleMovement(0);
+    }
+
+    public InPacket getIdleMovement(int foothold) {
         final byte[] idleMovementBytes = IDLE_MOVEMENT_PACKET.getBytes();
         byte[] movementData = Arrays.copyOf(idleMovementBytes, idleMovementBytes.length);
         //seems wasteful to create a whole packet writer when only a few values are changed
@@ -61,6 +65,8 @@ public abstract class AbstractAnimatedMapObject extends AbstractMapObject implem
         movementData[3] = (byte) (x >> 8 & 0xFF);
         movementData[4] = (byte) (y & 0xFF); //y
         movementData[5] = (byte) (y >> 8 & 0xFF);
+        movementData[10] = (byte) (foothold & 0xff);
+        movementData[11] = (byte) (foothold >> 8 & 0xff);
         movementData[12] = (byte) (getStance() & 0xFF);
         return new ByteBufInPacket(Unpooled.wrappedBuffer(movementData));
     }

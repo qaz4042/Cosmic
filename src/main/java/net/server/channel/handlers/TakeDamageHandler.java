@@ -68,6 +68,13 @@ public final class TakeDamageHandler extends AbstractPacketHandler {
 
         Character chr = c.getPlayer();
         chr.markJobSwitchActivity();
+        if (chr.isTrainingInvulnerable()) {
+            // Reconcile locally predicted HP/MP without applying damage or hit side effects.
+            c.sendPacket(PacketCreator.updatePlayerStats(new ArrayList<>(List.of(
+                    new tools.Pair<>(client.Stat.HP, chr.getHp()),
+                    new tools.Pair<>(client.Stat.MP, chr.getMp()))), true, chr));
+            return;
+        }
         p.readInt();
         byte damagefrom = p.readByte();
         p.readByte(); //Element

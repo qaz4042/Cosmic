@@ -157,6 +157,15 @@ public abstract class AbstractDealDamageHandler extends AbstractPacketHandler {
 
     protected void applyAttack(AttackInfo attack, final Character player, int attackCount) {
         final MapleMap map = player.getMap();
+        if (server.TrainingRapidCombat.active(player) &&
+                (!server.TrainingAssist.isAllowed(map) || player.getTrainingAutoSkill() != attack.skill
+                || player.getSkillLevel(attack.skill) <= 0
+                || player.getMp() < SkillFactory.getSkill(attack.skill).getEffect(player.getSkillLevel(attack.skill)).getMpCon())) {
+            player.setTrainingAutoSkill(-1);
+            server.TrainingRapidCombat.sendState(player);
+            return;
+        }
+        if (!server.TrainingRapidCombat.allowAttack(player, attack.skill)) return;
         if (map.isOwnershipRestricted(player)) {
             return;
         }
@@ -521,9 +530,13 @@ public abstract class AbstractDealDamageHandler extends AbstractPacketHandler {
                             map.broadcastMessage(PacketCreator.damageMonster(monster.getObjectId(), totDamageToOneMonster));
                         }
 
+                        int hpBeforeRapid = monster.getHp();
                         map.damageMonster(player, monster, totDamageToOneMonster, target.getValue().delay());
+                        server.TrainingRapidCombat.recordDamage(player, attack.skill,
+                                Math.max(0, hpBeforeRapid - Math.max(0, monster.getHp())),
+                                target.getValue().damageLines().stream().filter(d -> (d < 0 ? d + Integer.MAX_VALUE : d) > 0).count());
                     }
-                    if (monster.isBuffed(MonsterStatus.WEAPON_REFLECT) && !attack.magic) {
+                    if (!player.isTrainingInvulnerable() && monster.isBuffed(MonsterStatus.WEAPON_REFLECT) && !attack.magic) {
                         for (MobSkillId msId : monster.getSkills()) {
                             if (msId.type() == MobSkillType.PHYSICAL_AND_MAGIC_COUNTER) {
                                 MobSkill toUse = MobSkillFactory.getMobSkillOrThrow(MobSkillType.PHYSICAL_AND_MAGIC_COUNTER, msId.level());
@@ -532,7 +545,7 @@ public abstract class AbstractDealDamageHandler extends AbstractPacketHandler {
                             }
                         }
                     }
-                    if (monster.isBuffed(MonsterStatus.MAGIC_REFLECT) && attack.magic) {
+                    if (!player.isTrainingInvulnerable() && monster.isBuffed(MonsterStatus.MAGIC_REFLECT) && attack.magic) {
                         for (MobSkillId msId : monster.getSkills()) {
                             if (msId.type() == MobSkillType.PHYSICAL_AND_MAGIC_COUNTER) {
                                 MobSkill toUse = MobSkillFactory.getMobSkillOrThrow(MobSkillType.PHYSICAL_AND_MAGIC_COUNTER, msId.level());

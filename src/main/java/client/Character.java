@@ -192,12 +192,124 @@ import static java.util.concurrent.TimeUnit.DAYS;
 import static java.util.concurrent.TimeUnit.MINUTES;
 import static java.util.concurrent.TimeUnit.SECONDS;
 
-public class Character extends AbstractCharacterObject {
+public class Character extends AbstractCharacterObject implements server.TrainingMapTransfer.Actor {
     private static final Logger log = LoggerFactory.getLogger(Character.class);
     private static final String LEVEL_200 = "[Congrats] %s has reached Level %d! Congratulate %s on such an amazing achievement!";
     private static final String[] BLOCKED_NAMES = {"admin", "owner", "moderator", "intern", "donor", "administrator", "FREDRICK", "help", "helper", "alert", "notice", "maplestory", "fuck", "wizet", "fucking", "negro", "fuk", "fuc", "penis", "pussy", "asshole", "gay",
             "nigger", "homo", "suck", "cum", "shit", "shitty", "condom", "security", "official", "rape", "nigga", "sex", "tit", "boner", "orgy", "clit", "asshole", "fatass", "bitch", "support", "gamemaster", "cock", "gaay", "gm",
             "operate", "master", "sysop", "party", "GameMaster", "community", "message", "event", "test", "meso", "Scania", "yata", "AsiaSoft", "henesys"};
+
+    public Object getTrainingMapKey() { return getMap(); }
+    public boolean isTrainingMapAllowed() { return server.TrainingAssist.isAllowed(getMap()); }
+    public boolean isTrainingSilenceEnabled() { return getMap() != null && getMap().isTrainingMonsterSilenced(); }
+    public void setTrainingSilenceEnabled(boolean enabled) { getMap().setTrainingMonsterSilenced(enabled); }
+
+    private volatile int trainingPetVacuumMask = 3;
+    public int getTrainingPetVacuumMask() {
+        return isTrainingPetVacuumActive() ? trainingPetVacuumMask : 0;
+    }
+    public synchronized boolean setTrainingPetVacuumMask(int mask) {
+        if (mask < 0 || mask > 3) return false;
+        if (mask != 0 && (!isAlive() || !isLoggedin() || isChangingMaps()
+                || !server.TrainingAssist.isAllowed(getMap()) || server.TrainingPetVacuum.petIndex(this) < 0)) return false;
+        // Keep the last filter for ordinary in-session map transfer restoration.
+        if (mask != 0) trainingPetVacuumMask = mask;
+        return setTrainingPetVacuum(mask != 0);
+    }
+    private volatile server.TrainingPetVacuum trainingPetVacuum;
+    public boolean setTrainingPetVacuum(boolean enabled) {
+        if (enabled && (!isAlive() || !isLoggedin() || isChangingMaps()
+                || !server.TrainingAssist.isAllowed(getMap()) || server.TrainingPetVacuum.petIndex(this) < 0)) return false;
+        synchronized (this) {
+        if (!enabled) {
+            if (trainingPetVacuum != null) trainingPetVacuum.stop();
+            trainingPetVacuum = null;
+            return true;
+        }
+        if (trainingPetVacuum == null || !trainingPetVacuum.isActive()) {
+            trainingPetVacuum = new server.TrainingPetVacuum(this);
+            trainingPetVacuum.start();
+        }
+        return true;
+        }
+    }
+    public boolean isTrainingPetVacuumActive() {
+        var current = trainingPetVacuum;
+        return current != null && current.isActive();
+    }
+    private volatile server.TrainingVacuum trainingVacuum;
+    // Zero is the protocol marker for full-map / unlimited population.
+    public int getTrainingVacuumRadius() { return 0; }
+    public int getTrainingVacuumLimit() { return 0; }
+    public void configureTrainingVacuum(int radius, int limit) {
+        if (radius != 0 || limit != 0)
+            throw new IllegalArgumentException("Vacuum now uses the whole map without a count cap");
+    }
+
+    private volatile int trainingAutoSkill = -1;
+    private volatile MapleMap trainingAutoMap;
+
+    public boolean startTrainingVacuum() {
+        // Never acquire the stat lock while holding this monitor: death clears
+        // activities from the HP listener while already holding the stat lock.
+        if (!isAlive() || !isLoggedin() || !server.TrainingAssist.isAllowed(getMap())) return false;
+        synchronized (this) {
+            if (trainingVacuum == null || !trainingVacuum.isActive()) {
+                server.TrainingVacuum next = new server.TrainingVacuum(this, getMap());
+                if (!next.isActive() || !getMap().claimTrainingVacuum(next)) return false;
+                trainingVacuum = next;
+                try {
+                    trainingVacuum.start();
+                } catch (RuntimeException ex) {
+                    trainingVacuum.stop();
+                    trainingVacuum = null;
+                    log.warn("Could not start training vacuum for character {}", getId(), ex);
+                    return false;
+                }
+            }
+            return true;
+        }
+    }
+
+    public boolean isTrainingVacuumActive() {
+        server.TrainingVacuum current = trainingVacuum;
+        return current != null && current.isActive();
+    }
+
+    public synchronized void stopTrainingVacuum() {
+        if (trainingVacuum != null) trainingVacuum.stop();
+        trainingVacuum = null;
+    }
+
+    public int getTrainingAutoSkill() {
+        return trainingAutoMap == getMap() && isAlive() && server.TrainingAssist.isAllowed(getMap())
+                ? trainingAutoSkill : -1;
+    }
+
+    public void setTrainingAutoSkill(int skill) {
+        trainingAutoSkill = skill;
+        trainingAutoMap = skill >= 0 ? getMap() : null;
+    }
+
+    public void clearTrainingActivity() {
+        server.TrainingRapidCombat.stop(this);
+        setTrainingPetVacuum(false);
+        stopTrainingVacuum();
+        setTrainingAutoSkill(-1);
+    }
+
+    private volatile MapleMap trainingInvulnerabilityMap;
+
+    public boolean isTrainingInvulnerable() {
+        MapleMap current = getMap();
+        return trainingInvulnerabilityMap != null && trainingInvulnerabilityMap == current
+                && isAlive() && server.TrainingAssist.isAllowed(current);
+    }
+
+    public void setTrainingInvulnerable(boolean enabled) {
+        trainingInvulnerabilityMap = enabled && isAlive() && server.TrainingAssist.isAllowed(getMap())
+                ? getMap() : null;
+    }
 
     private int world;
     private int accountid, id, level;
@@ -1254,6 +1366,24 @@ public class Character extends AbstractCharacterObject {
         }
     }
 
+    /** Returns the reason an advancement was rejected, or null after advancing. */
+    public synchronized String advanceAdventurerJob(int expectedJob, int target) {
+        String rejection = server.AdventurerJobAdvancement.rejection(this, expectedJob, target);
+        if (rejection != null) {
+            return rejection;
+        }
+
+        int mapleWarriorBook = 2280003;
+        if (target % 10 == 2 && getInventory(InventoryType.USE).countById(mapleWarriorBook) == 0
+                && getSkillLevel(SkillFactory.getSkill(target * 10000 + 1000)) == 0
+                && !InventoryManipulator.addById(client, mapleWarriorBook, (short) 1)) {
+            return "请先在消耗栏腾出一格，用于领取四转技能册。";
+        }
+        changeJob(Job.getById(target));
+        saveCharToDB(true);
+        return null;
+    }
+
     public synchronized void changeJob(Job newJob) {
         if (newJob == null) {
             return;//the fuck you doing idiot!
@@ -1857,6 +1987,7 @@ public class Character extends AbstractCharacterObject {
 
         markJobSwitchActivity();
         this.mapTransitioning.set(true);
+        server.TrainingMapTransfer.prepare(this, to);
 
         this.unregisterChairBuff();
         Trade.cancelTrade(this, Trade.TradeResult.UNSUCCESSFUL_ANOTHER_MAP);
@@ -1873,6 +2004,8 @@ public class Character extends AbstractCharacterObject {
         if (client.getChannelServer().getPlayerStorage().getCharacterById(getId()) != null) {
             map = to;
             setPosition(pos);
+            if (server.TrainingRapidCombat.stop(this)) setTrainingAutoSkill(-1);
+            server.TrainingMapTransfer.enter(this);
             map.addPlayer(this);
             visitMap(map);
 
@@ -2940,6 +3073,7 @@ public class Character extends AbstractCharacterObject {
     }
 
     public void doHurtHp() {
+        if (isTrainingInvulnerable()) return;
         if (!(this.getInventory(InventoryType.EQUIPPED).findById(getMap().getHPDecProtect()) != null || buffMapProtection())) {
             addHP(-getMap().getHPDec());
         }
@@ -10237,6 +10371,9 @@ public class Character extends AbstractCharacterObject {
     }
 
     public final void empty(final boolean remove) {
+        server.TrainingMapTransfer.cancel(this);
+        setTrainingInvulnerable(false);
+        clearTrainingActivity();
         if (dragonBloodSchedule != null) {
             dragonBloodSchedule.cancel(true);
         }

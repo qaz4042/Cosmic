@@ -193,6 +193,9 @@ public class MobSkill {
 
     // TODO: avoid output argument banishPlayersOutput
     public void applyEffect(Character player, Monster monster, boolean skill, List<Character> banishPlayersOutput) {
+        // Recheck at execution time too: a delayed cast may predate the toggle.
+        // Attack-attached effects (skill=false) and scripted transitions keep their semantics.
+        if (skill && monster.getMap() != null && monster.getMap().isTrainingMonsterSilenced()) return;
         // See if the MobSkill is successful before doing anything
         if (!makeChanceResult()) {
             return;

@@ -68,6 +68,13 @@ public final class MoveLifeHandler extends AbstractMovementPacketHandler {
         }
 
         Monster monster = (Monster) mmo;
+        if (monster.isTrainingPositionPinned()) {
+            // A stale controller packet must not resume mob AI or move a pinned
+            // training monster. Acknowledge the request so an in-flight client
+            // movement sequence cannot remain pending, but do not move it.
+            c.sendPacket(PacketCreator.moveMonsterResponse(objectid, moveid, monster.getMp(), false));
+            return;
+        }
         List<Character> banishPlayers = null;
 
         byte pNibbles = p.readByte();
@@ -87,7 +94,12 @@ public final class MoveLifeHandler extends AbstractMovementPacketHandler {
         int useSkillId = 0;
         int useSkillLevel = 0;
 
-        if (isSkill) {
+        if (isSkill && map.isTrainingMonsterSilenced()) {
+            // A controller may still submit a previously selected cast. Keep movement,
+            // but do not execute or broadcast that skill animation.
+            rawActivity = -1;
+            pOption = 0;
+        } else if (isSkill) {
             useSkillId = skillId;
             useSkillLevel = skillLv;
 
@@ -114,7 +126,7 @@ public final class MoveLifeHandler extends AbstractMovementPacketHandler {
             }
         }
 
-        boolean nextMovementCouldBeSkill = !(isSkill || (pNibbles != 0));
+        boolean nextMovementCouldBeSkill = !map.isTrainingMonsterSilenced() && !(isSkill || (pNibbles != 0));
         MobSkill nextUse = null;
         int nextSkillId = 0;
         int nextSkillLevel = 0;

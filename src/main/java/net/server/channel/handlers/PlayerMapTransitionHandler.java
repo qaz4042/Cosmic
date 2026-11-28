@@ -42,6 +42,11 @@ public final class PlayerMapTransitionHandler extends AbstractPacketHandler {
     public final void handlePacket(InPacket p, Client c) {
         Character chr = c.getPlayer();
         chr.setMapTransitionComplete();
+        if (server.TrainingMapTransfer.complete(chr)) {
+            chr.sendPacket(PacketCreator.serverNotice(5, "[TrainingAssist:auto:v1] "
+                    + chr.getMapId() + " " + chr.getTrainingAutoSkill()));
+        }
+        new client.command.commands.gm0.AssistCommand().execute(c, new String[]{"sync"});
 
         int beaconid = chr.getBuffSource(BuffStat.HOMING_BEACON);
         if (beaconid != -1) {

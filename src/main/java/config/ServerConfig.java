@@ -167,6 +167,9 @@ public class ServerConfig {
     public int ITEM_MONITOR_TIME;
     public int LOCK_MONITOR_TIME;
 
+    // Comma-separated training map IDs; * allows all maps, empty disables assists.
+    public String TRAINING_ASSIST_MAPS = "";
+
     //Map Monitor Configuration
     public int ITEM_EXPIRE_CHECK;
     public int ITEM_LIMIT_ON_MAP;

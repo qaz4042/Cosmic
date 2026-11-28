@@ -132,6 +132,28 @@ public class MapleMap {
     private final int world;
     private int seats;
     private byte monsterRate;
+    private volatile server.TrainingVacuum trainingVacuumOwner;
+
+    public synchronized boolean claimTrainingVacuum(server.TrainingVacuum session) {
+        if (trainingVacuumOwner != null && trainingVacuumOwner != session) return false;
+        trainingVacuumOwner = session;
+        return true;
+    }
+
+    public synchronized void releaseTrainingVacuum(server.TrainingVacuum session) {
+        if (trainingVacuumOwner == session) trainingVacuumOwner = null;
+    }
+
+    private volatile boolean trainingMonsterSilence;
+
+    public boolean isTrainingMonsterSilenced() {
+        return trainingMonsterSilence && server.TrainingAssist.isAllowed(this);
+    }
+
+    public void setTrainingMonsterSilenced(boolean enabled) {
+        trainingMonsterSilence = enabled && server.TrainingAssist.isAllowed(this);
+    }
+
     private boolean clock;
     private boolean boat;
     private boolean docked = false;
@@ -583,6 +605,13 @@ public class MapleMap {
         }
 
         return ret;
+    }
+
+    /** A nearby grounded destination; never fall back to an unverified coordinate. */
+    public Point getTrainingPullPosition(Point playerPosition) {
+        Point candidate = calcPointBelow(new Point(playerPosition.x, playerPosition.y - 10));
+        return candidate != null && mapArea.contains(candidate)
+                && Math.abs(candidate.y - playerPosition.y) <= 80 ? candidate : null;
     }
 
     public boolean canDeployDoor(Point pos) {
@@ -2614,6 +2643,8 @@ public class MapleMap {
     }
 
     public void removePlayer(Character chr) {
+        chr.setTrainingInvulnerable(false);
+        chr.clearTrainingActivity();
         Channel cserv = chr.getClient().getChannelServer();
         chr.unregisterChairBuff();
 
@@ -4357,6 +4388,9 @@ public class MapleMap {
     }
 
     public void dispose() {
+        server.TrainingVacuum pullOwner = trainingVacuumOwner;
+        if (pullOwner != null) pullOwner.stop();
+        trainingMonsterSilence = false;
         for (Monster mm : this.getAllMonsters()) {
             mm.dispose();
         }

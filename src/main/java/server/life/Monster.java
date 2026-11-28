@@ -80,6 +80,7 @@ import java.util.Map;
 import java.util.Map.Entry;
 import java.util.Set;
 import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.locks.Lock;
@@ -114,6 +115,7 @@ public class Monster extends AbstractLoadedLife {
     private ScheduledFuture<?> monsterItemDrop = null;
     private Runnable removeAfterAction = null;
     private boolean availablePuppetUpdate = true;
+    private final AtomicBoolean trainingPositionPinned = new AtomicBoolean();
 
     private final Lock externalLock = new ReentrantLock();
     private final Lock monsterLock = new ReentrantLock(true);
@@ -1347,13 +1349,52 @@ public class Monster extends AbstractLoadedLife {
     }
 
     public void resetMobPosition(Point newPoint) {
+        resetMobPosition(newPoint, 0);
+    }
+
+    public void resetMobPosition(Point newPoint, int foothold) {
         aggroRemoveController();
 
         setPosition(newPoint);
-        map.broadcastMessage(PacketCreator.moveMonster(this.getObjectId(), false, -1, 0, 0, 0, this.getPosition(), this.getIdleMovement(), AbstractAnimatedMapObject.IDLE_MOVEMENT_PACKET_LENGTH));
+        map.broadcastMessage(PacketCreator.moveMonster(this.getObjectId(), false, -1, 0, 0, 0, this.getPosition(), this.getIdleMovement(foothold), AbstractAnimatedMapObject.IDLE_MOVEMENT_PACKET_LENGTH));
         map.moveMonster(this, this.getPosition());
 
         aggroUpdateController();
+    }
+
+    /**
+     * Relocates a training monster once and prevents normal mob-control movement
+     * from taking it away again. Unlike {@link #resetMobPosition(Point, int)},
+     * control is intentionally left detached until the pin is released.
+     */
+    public void pinTrainingPosition(Point newPoint, int foothold) {
+        trainingPositionPinned.set(true);
+        aggroRemoveController();
+
+        Point pinnedPosition = new Point(newPoint);
+        setPosition(pinnedPosition);
+        setFh(foothold);
+        map.broadcastMessage(PacketCreator.moveMonster(getObjectId(), false, -1, 0, 0, 0,
+                pinnedPosition, getIdleMovement(foothold), AbstractAnimatedMapObject.IDLE_MOVEMENT_PACKET_LENGTH));
+        map.moveMonster(this, pinnedPosition);
+        map.broadcastMessage(trainingPinPacket(true));
+    }
+
+    public net.packet.Packet trainingPinPacket(boolean enabled) {
+        Point position = getPosition();
+        return PacketCreator.serverNotice(5, "[TrainingAssist:pin:v1] " + getMap().getId()
+                + " " + getObjectId() + " " + (enabled ? 1 : 0) + " " + position.x + " " + position.y);
+    }
+
+    public boolean isTrainingPositionPinned() {
+        return trainingPositionPinned.get();
+    }
+
+    public void releaseTrainingPosition() {
+        if (trainingPositionPinned.compareAndSet(true, false) && getMap() != null) {
+            map.broadcastMessage(trainingPinPacket(false));
+            if (isAlive()) aggroUpdateController();
+        }
     }
 
     private void debuffMobStat(MonsterStatus stat) {
@@ -1454,7 +1495,8 @@ public class Monster extends AbstractLoadedLife {
     }
 
     public boolean canUseSkill(MobSkill toUse, boolean apply) {
-        if (toUse == null || isBuffed(MonsterStatus.SEAL_SKILL)) {
+        if (toUse == null || (getMap() != null && getMap().isTrainingMonsterSilenced())
+                || isBuffed(MonsterStatus.SEAL_SKILL)) {
             return false;
         }
 
@@ -1904,6 +1946,9 @@ public class Monster extends AbstractLoadedLife {
      * player controller.
      */
     public void aggroSwitchController(Character newController, boolean immediateAggro) {
+        if (isTrainingPositionPinned()) {
+            return;
+        }
         if (aggroUpdateLock.tryLock()) {
             try {
                 Character prevController = getController();
