@@ -8,6 +8,9 @@ import sys
 import tempfile
 from zipfile import ZipFile
 
+# Removed with the job-switch combat cooldown in 3dd047e0d.
+RETIRED_CLASSES = {"server/JobSwitchQuietPeriod.class"}
+
 action, upload_arg, live_arg, backup_arg, migrations = sys.argv[1:]
 upload, live, backup = map(Path, (upload_arg, live_arg, backup_arg))
 live = live.resolve()
@@ -54,7 +57,10 @@ if action == "check":
         old = {entry.filename: entry.CRC for entry in current.infolist() if not entry.is_dir()}
         new = {entry.filename: entry.CRC for entry in release.infolist() if not entry.is_dir()}
 
-    missing = sorted(name for name in old.keys() - new.keys() if name.endswith(".class"))
+    removed_classes = {name for name in old.keys() - new.keys() if name.endswith(".class")}
+    for name in sorted(removed_classes & RETIRED_CLASSES):
+        print(f"发布将移除已废弃类：{name}", flush=True)
+    missing = sorted(removed_classes - RETIRED_CLASSES)
     if missing:
         print("候选 JAR 缺少线上类，请先将线上补丁合入发布包。", file=sys.stderr)
         for name in missing[:20]:
