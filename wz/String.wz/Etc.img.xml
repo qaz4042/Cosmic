@@ -1420,6 +1420,10 @@
       <string name="name" value="Toy Drum"/>
       <string name="desc" value="A toy drum from the drumming rabbit."/>
     </imgdir>
+    <imgdir name="4000999">
+      <string name="name" value="1亿金币凭证"/>
+      <string name="desc" value="每张等值100,000,000金币。@mesonote mint 数量兑换，@mesonote redeem 数量兑回。无手续费，不可交易或商店出售。"/>
+    </imgdir>
     <imgdir name="4000313">
       <string name="name" value="Golden Maple Leaf"/>
       <string name="desc" value="A maple leaf that contains the mysterious power of the golden pig."/>

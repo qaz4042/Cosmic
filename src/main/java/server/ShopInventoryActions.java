@@ -64,14 +64,16 @@ public final class ShopInventoryActions {
                         || (item.getFlag() & (ItemConstants.SELL_LOCK | ItemConstants.LOCK)) != 0
                         || ii.isCash(item.getItemId()) || ii.isNpcSaleBlocked(item.getItemId())) continue;
                 int price = ii.getPrice(item.getItemId(), item.getQuantity());
-                if (price < 0 || (long) c.getPlayer().getMeso() + price > Integer.MAX_VALUE) continue;
+                if (price < 0) continue;
                 shop.sell(c, type, sale.slot(), sale.quantity());
                 sold++;
             } finally {
                 inv.unlockInventory();
             }
         }
-        c.getPlayer().dropMessage(5, "批量售卖完成：售出 " + sold + " 格，已跳过加锁、不可售卖或发生变化的物品。");
+        c.getPlayer().dropMessage(5, "批量售卖完成：售出 " + sold + " 格。"
+                + "金币超限会自动兑换1亿金币凭证，背包满时保留为待领取。"
+                + "已跳过加锁、不可售卖或发生变化的物品。");
         c.sendPacket(PacketCreator.enableActions());
     }
 }

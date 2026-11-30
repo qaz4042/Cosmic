@@ -475,6 +475,7 @@ public final class PlayerLoggedinHandler extends AbstractPacketHandler {
             if (newcomer) {
                 player.setLoginTime(System.currentTimeMillis());
             }
+            if (player.getPendingMesoNotes() > 0) player.requestMesoNoteDelivery();
         } catch (Exception e) {
             e.printStackTrace();
         } finally {

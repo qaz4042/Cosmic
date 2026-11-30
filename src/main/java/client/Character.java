@@ -352,6 +352,9 @@ public class Character extends AbstractCharacterObject implements server.Trainin
     private String chalktext;
     private String commandtext;
     private String dataString;
+    // Whole 100M notes not yet delivered to ETC; persisted atomically with the cash balance.
+    private long pendingMesoNotes;
+    private final AtomicBoolean mesoNoteDeliveryScheduled = new AtomicBoolean();
     private String search = null;
     private final AtomicBoolean mapTransitioning = new AtomicBoolean(true);  // player client is currently trying to change maps or log in the game map
     private final AtomicBoolean awayFromWorld = new AtomicBoolean(true);  // player is online, but on cash shop or mts
@@ -2050,6 +2053,7 @@ public class Character extends AbstractCharacterObject implements server.Trainin
 
     public void setMapTransitionComplete() {
         this.mapTransitioning.set(false);
+        if (getPendingMesoNotes() > 0) requestMesoNoteDelivery();
     }
 
     public void changePage(int page) {
@@ -3479,6 +3483,63 @@ public class Character extends AbstractCharacterObject implements server.Trainin
         return nextMeso <= Integer.MAX_VALUE;
     }
 
+    /** Shares the save monitor, inventory lock and meso lock: no partial exchange or capped payout. */
+    public synchronized String exchangeMesoNotes(boolean mint, int count) {
+        if (count < 1 || count > 20) return "每次兑换数量须为1至20张。";
+        if (!isAlive() || isChangingMaps() || getTrade() != null || getShop() != null
+                || getPlayerShop() != null || getHiredMerchant() != null || getMiniGame() != null
+                || getCashShop().isOpened() || getClient().getCM() != null || getClient().getQM() != null) {
+            return "请先关闭商店、交易或对话，回到正常游戏状态后兑换。";
+        }
+        Inventory inv = getInventory(InventoryType.ETC);
+        inv.lockInventory();
+        petLock.lock();
+        try {
+            int amount = count * server.MesoNotes.VALUE; // count <=20, fits int
+            List<Item> notes = inv.listById(server.MesoNotes.ITEM_ID);
+            if (mint && getMeso() < amount) return "金币不足：每张凭证需要1亿金币。";
+            if (!mint && (long) getMeso() + amount > Integer.MAX_VALUE) {
+                return "兑回后金币会超过上限，请先花费或存入仓库；凭证未扣除。";
+            }
+            if (!mint && notes.stream().mapToInt(Item::getQuantity).sum() < count) {
+                return "1亿金币凭证数量不足，未进行兑换。";
+            }
+            List<ModifyInventory> updates = new ArrayList<>();
+            if (mint) {
+                // One destination, checked before charging; a full bag may still use an existing stack.
+                Item destination = notes.stream().filter(item -> item.getQuantity() > 0
+                        && item.getQuantity() + count <= server.MesoNotes.STACK_MAX).findFirst().orElse(null);
+                if (destination == null) {
+                    if (inv.getNextFreeSlot() < 0) return "请在其他栏留出1格空间；未扣金币。";
+                    destination = new Item(server.MesoNotes.ITEM_ID, (short) 0, (short) count);
+                    destination.setFlag((short) (ItemConstants.LOCK | ItemConstants.UNTRADEABLE));
+                    if (inv.addItem(destination) < 0) return "背包空间不足，未扣金币。";
+                    updates.add(new ModifyInventory(0, destination));
+                } else {
+                    destination.setQuantity((short) (destination.getQuantity() + count));
+                    updates.add(new ModifyInventory(1, destination));
+                }
+            } else {
+                int remaining = count;
+                for (Item item : notes) {
+                    int removed = Math.min(remaining, item.getQuantity());
+                    if (removed <= 0) continue;
+                    item.setQuantity((short) (item.getQuantity() - removed));
+                    if (item.getQuantity() == 0) inv.removeSlot(item.getPosition());
+                    updates.add(new ModifyInventory(item.getQuantity() == 0 ? 3 : 1, item));
+                    remaining -= removed;
+                    if (remaining == 0) break;
+                }
+            }
+            gainMeso(mint ? -amount : amount, false);
+            sendPacket(PacketCreator.modifyInventory(true, updates));
+            return (mint ? "已兑换" : "已兑回") + count + "张1亿金币凭证（无手续费）。";
+        } finally {
+            petLock.unlock();
+            inv.unlockInventory();
+        }
+    }
+
     public void gainMeso(int gain) {
         gainMeso(gain, true, false, true);
     }
@@ -3489,15 +3550,17 @@ public class Character extends AbstractCharacterObject implements server.Trainin
 
     public void gainMeso(int gain, boolean show, boolean enableActions, boolean inChat) {
         long nextMeso;
+        int converted;
+        boolean deliver;
         petLock.lock();
         try {
-            nextMeso = (long) meso.get() + gain;  // thanks Thora for pointing integer overflow here
-            if (nextMeso > Integer.MAX_VALUE) {
-                gain -= (nextMeso - Integer.MAX_VALUE);
-            } else if (nextMeso < 0) {
-                gain = -meso.get();
-            }
-            nextMeso = meso.addAndGet(gain);
+            if ((long) meso.get() + gain < 0) gain = -meso.get();
+            var credit = server.MesoNotes.credit(meso.get(), gain);
+            converted = credit.notes();
+            pendingMesoNotes = Math.addExact(pendingMesoNotes, converted);
+            meso.set(credit.mesos());
+            nextMeso = credit.mesos();
+            deliver = pendingMesoNotes > 0 && gain > 0;
         } finally {
             petLock.unlock();
         }
@@ -3509,6 +3572,80 @@ public class Character extends AbstractCharacterObject implements server.Trainin
             }
         } else {
             sendPacket(PacketCreator.enableActions());
+        }
+        if (converted > 0) dropMessage(5, "金币超限，已自动兑换" + converted + "张1亿金币凭证；背包满时保留为待领取。");
+        // Some callers already hold inventory locks. Never take inventory/save locks here;
+        // deliver on a separate task, in the same order as manual exchange and autosave.
+        if (deliver) requestMesoNoteDelivery();
+    }
+
+    public void requestMesoNoteDelivery() {
+        if (!mesoNoteDeliveryScheduled.compareAndSet(false, true)) return;
+        try {
+            TimerManager.getInstance().schedule(() -> {
+                try { deliverPendingMesoNotes(); }
+                finally { mesoNoteDeliveryScheduled.set(false); }
+            }, 100);
+        } catch (RuntimeException ex) {
+            mesoNoteDeliveryScheduled.set(false);
+            log.warn("Meso notes remain pending for character {}", getId(), ex);
+        }
+    }
+
+    private void loadMesoBalances(ResultSet rs) throws SQLException {
+        meso.set(rs.getInt("meso"));
+        pendingMesoNotes = rs.getLong("meso_notes_pending");
+    }
+
+    private void saveMesoBalances(PreparedStatement ps) throws SQLException {
+        petLock.lock();
+        try {
+            ps.setInt(22, meso.get());
+            ps.setLong(56, pendingMesoNotes);
+        } finally {
+            petLock.unlock();
+        }
+    }
+
+    public long getPendingMesoNotes() {
+        petLock.lock();
+        try { return pendingMesoNotes; }
+        finally { petLock.unlock(); }
+    }
+
+    public synchronized long deliverPendingMesoNotes() {
+        if (!isLoggedin() || isChangingMaps() || getCashShop().isOpened() || getTrade() != null) return 0;
+        Inventory inv = getInventory(InventoryType.ETC);
+        inv.lockInventory();
+        petLock.lock();
+        try {
+            List<ModifyInventory> updates = new ArrayList<>();
+            long delivered = 0;
+            for (Item item : inv.listById(server.MesoNotes.ITEM_ID)) {
+                int count = (int) Math.min(pendingMesoNotes, server.MesoNotes.STACK_MAX - item.getQuantity());
+                if (count <= 0) continue;
+                item.setQuantity((short) (item.getQuantity() + count));
+                pendingMesoNotes -= count;
+                delivered += count;
+                updates.add(new ModifyInventory(1, item));
+            }
+            while (pendingMesoNotes > 0 && inv.getNextFreeSlot() > 0) {
+                int count = (int) Math.min(pendingMesoNotes, server.MesoNotes.STACK_MAX);
+                Item item = new Item(server.MesoNotes.ITEM_ID, (short) 0, (short) count);
+                item.setFlag((short) (ItemConstants.LOCK | ItemConstants.UNTRADEABLE));
+                if (inv.addItem(item) < 0) break;
+                pendingMesoNotes -= count;
+                delivered += count;
+                updates.add(new ModifyInventory(0, item));
+            }
+            // Inventory update count is one byte. Keep large pending claims within the v83 limit.
+            for (int start = 0; start < updates.size(); start += 200) {
+                sendPacket(PacketCreator.modifyInventory(true, updates.subList(start, Math.min(start + 200, updates.size()))));
+            }
+            return delivered;
+        } finally {
+            petLock.unlock();
+            inv.unlockInventory();
         }
     }
 
@@ -7126,7 +7263,7 @@ public class Character extends AbstractCharacterObject implements server.Trainin
                     ret.hasMerchant = rs.getInt("HasMerchant") == 1;
                     ret.remainingAp = rs.getInt("ap");
                     ret.loadCharSkillPoints(rs.getString("sp").split(","));
-                    ret.meso.set(rs.getInt("meso"));
+                    ret.loadMesoBalances(rs);
                     ret.merchantmeso = rs.getInt("MerchantMesos");
                     ret.setGMLevel(rs.getInt("gm"));
                     ret.skinColor = SkinColor.getById(rs.getInt("skincolor"));
@@ -8506,7 +8643,7 @@ public class Character extends AbstractCharacterObject implements server.Trainin
             con.setTransactionIsolation(Connection.TRANSACTION_READ_UNCOMMITTED);
 
             try {
-                try (PreparedStatement ps = con.prepareStatement("UPDATE characters SET level = ?, fame = ?, str = ?, dex = ?, luk = ?, `int` = ?, exp = ?, gachaexp = ?, hp = ?, mp = ?, maxhp = ?, maxmp = ?, sp = ?, ap = ?, gm = ?, skincolor = ?, gender = ?, job = ?, hair = ?, face = ?, map = ?, meso = ?, hpMpUsed = ?, spawnpoint = ?, party = ?, buddyCapacity = ?, messengerid = ?, messengerposition = ?, mountlevel = ?, mountexp = ?, mounttiredness= ?, equipslots = ?, useslots = ?, setupslots = ?, etcslots = ?,  monsterbookcover = ?, vanquisherStage = ?, dojoPoints = ?, lastDojoStage = ?, finishedDojoTutorial = ?, vanquisherKills = ?, matchcardwins = ?, matchcardlosses = ?, matchcardties = ?, omokwins = ?, omoklosses = ?, omokties = ?, dataString = ?, fquest = ?, jailexpire = ?, partnerId = ?, marriageItemId = ?, lastExpGainTime = ?, ariantPoints = ?, partySearch = ? WHERE id = ?", Statement.RETURN_GENERATED_KEYS)) {
+                try (PreparedStatement ps = con.prepareStatement("UPDATE characters SET level = ?, fame = ?, str = ?, dex = ?, luk = ?, `int` = ?, exp = ?, gachaexp = ?, hp = ?, mp = ?, maxhp = ?, maxmp = ?, sp = ?, ap = ?, gm = ?, skincolor = ?, gender = ?, job = ?, hair = ?, face = ?, map = ?, meso = ?, hpMpUsed = ?, spawnpoint = ?, party = ?, buddyCapacity = ?, messengerid = ?, messengerposition = ?, mountlevel = ?, mountexp = ?, mounttiredness= ?, equipslots = ?, useslots = ?, setupslots = ?, etcslots = ?,  monsterbookcover = ?, vanquisherStage = ?, dojoPoints = ?, lastDojoStage = ?, finishedDojoTutorial = ?, vanquisherKills = ?, matchcardwins = ?, matchcardlosses = ?, matchcardties = ?, omokwins = ?, omoklosses = ?, omokties = ?, dataString = ?, fquest = ?, jailexpire = ?, partnerId = ?, marriageItemId = ?, lastExpGainTime = ?, ariantPoints = ?, partySearch = ?, meso_notes_pending = ? WHERE id = ?", Statement.RETURN_GENERATED_KEYS)) {
                     ps.setInt(1, level);    // thanks CanIGetaPR for noticing an unnecessary "level" limitation when persisting DB data
                     ps.setInt(2, fame);
 
@@ -8553,7 +8690,7 @@ public class Character extends AbstractCharacterObject implements server.Trainin
                             ps.setInt(21, getHp() < 1 ? map.getReturnMapId() : map.getId());
                         }
                     }
-                    ps.setInt(22, meso.get());
+                    saveMesoBalances(ps);
                     ps.setInt(23, hpMpApUsed);
                     if (map == null || map.getId() == MapId.CRIMSONWOOD_VALLEY_1 || map.getId() == MapId.CRIMSONWOOD_VALLEY_2) {  // reset to first spawnpoint on those maps
                         ps.setInt(24, 0);
@@ -8620,7 +8757,7 @@ public class Character extends AbstractCharacterObject implements server.Trainin
                     ps.setTimestamp(53, new Timestamp(lastExpGainTime));
                     ps.setInt(54, ariantPoints);
                     ps.setBoolean(55, canRecvPartySearchInvite);
-                    ps.setInt(56, id);
+                    ps.setInt(57, id);
 
                     int updateRows = ps.executeUpdate();
                     if (updateRows < 1) {

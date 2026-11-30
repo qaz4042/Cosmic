@@ -163,7 +163,30 @@ class ShopInventoryActionsTest {
                     new ShopInventoryActions.Sale((byte) 5, (short) 1, 5450000, (short) 1)));
             verify(shop).sell(client, InventoryType.USE, (short) 5, (short) 5);
             verify(shop).sell(client, InventoryType.USE, (short) 3, (short) 5);
-            verify(shop, times(2)).sell(any(), any(), anyShort(), anyShort());
+            verify(shop).sell(client, InventoryType.USE, (short) 6, (short) 5);
+            verify(shop, times(3)).sell(any(), any(), anyShort(), anyShort());
+    }
+
+    @Test
+    void nearMesoCapAllowsEquipmentSaleForAutomaticNoteConversion() throws Exception {
+        var constructor = Shop.class.getDeclaredConstructor(int.class, int.class);
+        constructor.setAccessible(true);
+        Shop shop = constructor.newInstance(1338, 9090000);
+        when(chr.getShop()).thenReturn(shop);
+        Inventory equip = new Inventory(chr, InventoryType.EQUIP, (byte) 96);
+        when(chr.getInventory(InventoryType.EQUIP)).thenReturn(equip);
+        Item leaf = new Item(1302024, (short) 1, (short) 1);
+        equip.addItemFromDB(leaf);
+        when(chr.getMeso()).thenReturn(2_147_481_852); // reported balance: only 1795 room
+        when(ii.getPrice(1302024, 1)).thenReturn(40_000);
+
+        ShopInventoryActions.sellAll(client, 9090000, List.of(
+                new ShopInventoryActions.Sale((byte) 1, (short) 1, 1302024, (short) 1)));
+
+        assertNull(equip.getItem((short) 1));
+        verify(chr).gainMeso(40_000, false);
+        verify(chr).dropMessage(eq(5), argThat(message -> message.contains("售出 1 格")
+                && message.contains("自动兑换1亿金币凭证")));
     }
 
     @Test
