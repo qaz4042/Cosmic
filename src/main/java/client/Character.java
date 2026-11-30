@@ -3488,7 +3488,8 @@ public class Character extends AbstractCharacterObject implements server.Trainin
         if (count < 1 || count > 20) return "每次兑换数量须为1至20张。";
         if (!isAlive() || isChangingMaps() || getTrade() != null || getShop() != null
                 || getPlayerShop() != null || getHiredMerchant() != null || getMiniGame() != null
-                || getCashShop().isOpened() || getClient().getCM() != null || getClient().getQM() != null) {
+                || getCashShop().isOpened() || (getClient().getCM() != null
+                    && !"meso_notes".equals(getClient().getCM().getScriptName())) || getClient().getQM() != null) {
             return "请先关闭商店、交易或对话，回到正常游戏状态后兑换。";
         }
         Inventory inv = getInventory(InventoryType.ETC);

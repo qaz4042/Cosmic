@@ -140,6 +140,30 @@ class MesoNotesTest {
     }
 
     @Test
+    void onlyTheMesoNoteNpcCanExchangeDuringDialogue() {
+        var cm = mock(scripting.npc.NPCConversationManager.class);
+        when(client.getCM()).thenReturn(cm);
+        when(cm.getScriptName()).thenReturn("item_guide");
+        assertTrue(chr.exchangeMesoNotes(true, 1).contains("关闭商店"));
+        when(cm.getScriptName()).thenReturn("meso_notes");
+        assertTrue(chr.exchangeMesoNotes(true, 1).contains("已兑换1张"));
+        assertEquals(1, etc.countById(MesoNotes.ITEM_ID));
+    }
+
+    @Test
+    void uiCommandOpensDedicatedNpcAndRejectsAnOpenShop() {
+        var api = mock(scripting.AbstractPlayerInteraction.class);
+        when(client.getAbstractPlayerInteraction()).thenReturn(api);
+        var command = new MesoNoteCommand();
+        command.execute(client, new String[]{"ui"});
+        verify(api).openNpc(9209000, "meso_notes");
+        when(chr.getShop()).thenReturn(mock(Shop.class));
+        command.execute(client, new String[]{"ui"});
+        verify(api, times(1)).openNpc(anyInt(), anyString());
+        verify(chr).dropMessage(eq(5), contains("关闭商店"));
+    }
+
+    @Test
     void commandDispatchesBothDirectionsAndRejectsInvalidInput() {
         var command = new MesoNoteCommand();
         command.execute(client, new String[]{"mint", "1"});

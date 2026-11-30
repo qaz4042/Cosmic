@@ -14,6 +14,16 @@ public class MesoNoteCommand extends Command {
     public void execute(Client client, String[] params) {
         var chr = client.getPlayer();
         if (chr == null) return;
+        if (params.length == 1 && "ui".equals(params[0])) {
+            if (!chr.isAlive() || chr.isChangingMaps() || chr.getShop() != null || chr.getTrade() != null
+                    || chr.getPlayerShop() != null || chr.getHiredMerchant() != null || chr.getMiniGame() != null
+                    || chr.getCashShop().isOpened() || client.getCM() != null || client.getQM() != null) {
+                chr.dropMessage(5, "请先关闭商店、交易或对话，再打开金币兑换。");
+                return;
+            }
+            client.getAbstractPlayerInteraction().openNpc(9209000, "meso_notes");
+            return;
+        }
         if (params.length == 0) {
             chr.deliverPendingMesoNotes();
             chr.dropMessage(5, "1亿金币凭证：持有 "
