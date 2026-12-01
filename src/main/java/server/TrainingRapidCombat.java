@@ -65,6 +65,11 @@ public final class TrainingRapidCombat {
         Session session = current(player);
         return session != null && session.skill == skill;
     }
+    /** Normal attack is skill 0 and has no learned level or MP cost. */
+    public static boolean validSelectedSkill(Character player, int skill) {
+        return player.getTrainingAutoSkill() == skill
+                && (skill == 0 || player.getSkillLevel(skill) > 0);
+    }
     /** Called before costs/damage; only the selected attack is allowed during fast mode. */
     public static synchronized boolean allowAttack(Character player, int skill) {
         Session s = current(player);

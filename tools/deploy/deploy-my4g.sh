@@ -1,8 +1,15 @@
 #!/bin/sh
 set -eu
 
-if [ "$#" -ne 0 ]; then
-    printf '此脚本无需参数，固定发布到 my4g。\n' >&2
+usage() {
+    printf '用法\n  sh deploy-my4g.sh [--allow-migrations]\n' >&2
+}
+
+migrations=deny
+if [ "$#" -eq 1 ] && [ "$1" = "--allow-migrations" ]; then
+    migrations=allow
+elif [ "$#" -ne 0 ]; then
+    usage
     exit 2
 fi
 
@@ -35,4 +42,8 @@ while IFS= read -r path; do
     cp "$build/scripts/$path" "$build/publish/scripts/$path"
 done < "$build/tools/deploy/my4g-scripts.list"
 
-sh "$build/tools/deploy/deploy.sh" "$jar" "$build/publish/scripts"
+if [ "$migrations" = allow ]; then
+    sh "$build/tools/deploy/deploy.sh" --allow-migrations "$jar" "$build/publish/scripts"
+else
+    sh "$build/tools/deploy/deploy.sh" "$jar" "$build/publish/scripts"
+fi

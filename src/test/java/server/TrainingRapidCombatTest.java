@@ -73,4 +73,17 @@ class TrainingRapidCombatTest {
         when(p.isAlive()).thenReturn(false);
         assertThrows(IllegalArgumentException.class,()->TrainingRapidCombat.start(p,5001001,20));
     }
+    @Test void normalAttackDoesNotRequireALearnedSkillLevel() {
+        Character p=mock(Character.class);
+        when(p.getTrainingAutoSkill()).thenReturn(0);
+        when(p.getSkillLevel(0)).thenReturn(0);
+        assertTrue(TrainingRapidCombat.validSelectedSkill(p,0));
+
+        when(p.getTrainingAutoSkill()).thenReturn(5001001);
+        when(p.getSkillLevel(5001001)).thenReturn(0);
+        assertFalse(TrainingRapidCombat.validSelectedSkill(p,5001001));
+        when(p.getSkillLevel(5001001)).thenReturn(1);
+        assertTrue(TrainingRapidCombat.validSelectedSkill(p,5001001));
+        assertFalse(TrainingRapidCombat.validSelectedSkill(p,5001002));
+    }
 }
