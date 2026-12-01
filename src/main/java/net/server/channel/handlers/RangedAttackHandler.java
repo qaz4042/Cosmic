@@ -38,6 +38,7 @@ import constants.inventory.ItemConstants;
 import constants.skills.Aran;
 import constants.skills.Buccaneer;
 import constants.skills.NightLord;
+import constants.skills.Rogue;
 import constants.skills.NightWalker;
 import constants.skills.Shadower;
 import constants.skills.ThunderBreaker;
@@ -203,7 +204,9 @@ public final class RangedAttackHandler extends AbstractDealDamageHandler {
                     }
                 }
 
-                if (chr.getSkillLevel(SkillFactory.getSkill(NightWalker.VANISH)) > 0 && chr.getBuffedValue(BuffStat.DARKSIGHT) != null && attack.numAttacked > 0 && chr.getBuffSource(BuffStat.DARKSIGHT) != 9101004) {
+                if ((chr.getSkillLevel(SkillFactory.getSkill(NightWalker.VANISH)) > 0
+                        || chr.getSkillLevel(SkillFactory.getSkill(Rogue.DARK_SIGHT)) > 0)
+                        && chr.getBuffedValue(BuffStat.DARKSIGHT) != null) {
                     chr.cancelEffectFromBuffStat(BuffStat.DARKSIGHT);
                     chr.cancelBuffStats(BuffStat.DARKSIGHT);
                 } else if (chr.getSkillLevel(SkillFactory.getSkill(WindArcher.WIND_WALK)) > 0 && chr.getBuffedValue(BuffStat.WIND_WALK) != null && attack.numAttacked > 0) {
