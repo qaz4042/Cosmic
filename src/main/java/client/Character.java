@@ -252,7 +252,7 @@ public class Character extends AbstractCharacterObject implements server.Trainin
     public boolean startTrainingVacuum() {
         // Never acquire the stat lock while holding this monitor: death clears
         // activities from the HP listener while already holding the stat lock.
-        if (!isAlive() || !isLoggedin() || !server.TrainingAssist.isAllowed(getMap())) return false;
+        if (!isAlive() || !isLoggedin() || isChangingMaps() || !server.TrainingAssist.isAllowed(getMap())) return false;
         synchronized (this) {
             if (trainingVacuum == null || !trainingVacuum.isActive()) {
                 server.TrainingVacuum next = new server.TrainingVacuum(this, getMap());
@@ -281,6 +281,39 @@ public class Character extends AbstractCharacterObject implements server.Trainin
         trainingVacuum = null;
     }
 
+    private volatile server.TrainingVacuum trainingBossFixed;
+    public boolean startTrainingBossFixed() {
+        // Never acquire the stat lock while holding this monitor: death clears
+        // activities from the HP listener while already holding the stat lock.
+        if (!isAlive() || !isLoggedin() || isChangingMaps() || !server.TrainingAssist.isAllowed(getMap())) return false;
+        synchronized (this) {
+            if (trainingBossFixed == null || !trainingBossFixed.isActive()) {
+                server.TrainingVacuum next = new server.TrainingVacuum(this, getMap(), true);
+                if (!next.isActive() || !getMap().claimTrainingBoss(next)) return false;
+                trainingBossFixed = next;
+                try {
+                    trainingBossFixed.start();
+                } catch (RuntimeException ex) {
+                    trainingBossFixed.stop();
+                    trainingBossFixed = null;
+                    log.warn("Could not start training vacuum for character {}", getId(), ex);
+                    return false;
+                }
+            }
+            return true;
+        }
+    }
+
+    public boolean isTrainingBossFixedActive() {
+        server.TrainingVacuum current = trainingBossFixed;
+        return current != null && current.isActive();
+    }
+
+    public synchronized void stopTrainingBossFixed() {
+        if (trainingBossFixed != null) trainingBossFixed.stop();
+        trainingBossFixed = null;
+    }
+
     public int getTrainingAutoSkill() {
         return trainingAutoMap == getMap() && isAlive() && server.TrainingAssist.isAllowed(getMap())
                 ? trainingAutoSkill : -1;
@@ -295,6 +328,7 @@ public class Character extends AbstractCharacterObject implements server.Trainin
         server.TrainingRapidCombat.stop(this);
         setTrainingPetVacuum(false);
         stopTrainingVacuum();
+        stopTrainingBossFixed();
         setTrainingAutoSkill(-1);
     }
 

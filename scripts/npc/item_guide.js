@@ -4,15 +4,35 @@ var categories = ["全部", "装备", "消耗", "设置", "其他", "现金"];
 var subgroups = [
     [],
     [[11, "武器"], [12, "防具"], [13, "饰品"], [19, "其他装备"]],
-    [[21, "药水与食物"], [22, "卷轴"], [23, "技能书"], [24, "箭矢与弹药"], [29, "其他消耗"]],
+    [[21, "药水与食物"], [22, "卷轴"], [23, "技能书与精通手册"], [24, "箭矢与弹药"], [29, "其他消耗"]],
     [[31, "椅子"], [39, "其他设置"]],
     [[41, "掉落物与材料"], [42, "任务物品"], [49, "其他道具"]],
     [[51, "宠物"], [59, "其他现金道具"]]
 ];
 
+var weaponTypes = [
+    [130, "单手剑"], [143, "枪"], [144, "矛"],
+    [131, "单手斧"], [132, "单手钝器"], [133, "短刀"],
+    [137, "短杖"], [138, "长杖"], [139, "其他武器"],
+    [140, "双手剑"], [141, "双手斧"], [142, "双手钝器"],
+    [145, "弓"], [146, "弩"], [147, "拳套"], [148, "指虎"], [149, "火枪"]
+];
+var bookJobs = [
+    [100, "战士", [[112, "英雄"], [122, "圣骑士"], [132, "黑骑士"]]],
+    [200, "魔法师", [[212, "火毒魔导师"], [222, "冰雷魔导师"], [232, "主教"]]],
+    [300, "弓箭手", [[312, "神射手"], [322, "箭神"]]],
+    [400, "飞侠", [[412, "隐士"], [422, "侠盗"]]],
+    [500, "海盗", [[512, "冲锋队长"], [522, "船长"]]],
+    [2112, "战神"],
+    [-1, "通用与新手"]
+];
+
 var category = 0;
 var subgroup = 0;
 var subgroupName = "";
+var detail = 0;
+var detailName = "";
+var subgroupMenu = null;
 var keyword = "";
 var items;
 var itemPage = 0;
@@ -71,6 +91,9 @@ function showCategories() {
             category = index;
             subgroup = 0;
             subgroupName = "";
+            detail = 0;
+            detailName = "";
+            subgroupMenu = null;
             if (subgroups[index].length > 0) {
                 showSubgroups();
             } else {
@@ -82,20 +105,72 @@ function showCategories() {
 }
 
 function showSubgroups() {
-    var options = [choice("使用整个分类", showSearch)];
+    var options = [choice("搜索或浏览整个大类", function () {
+        subgroup = 0;
+        subgroupName = "";
+        detail = 0;
+        detailName = "";
+        subgroupMenu = showSubgroups;
+        showSearch();
+    })];
     subgroups[category].forEach(function (entry) {
         options.push(choice(entry[1], function () {
             subgroup = entry[0];
             subgroupName = entry[1];
-            showSearch();
+            detail = 0;
+            detailName = "";
+            if (subgroup === 11 || subgroup === 23) {
+                var entries = subgroup === 11 ? weaponTypes : bookJobs;
+                showDetails(entries, 0, "", showSubgroups, 0);
+            } else {
+                subgroupMenu = showSubgroups;
+                showSearch();
+            }
         }));
     });
     options.push(choice("返回大类", showCategories));
-    show(categories[category] + " · 选择子类", options);
+    show(categories[category], options);
+}
+
+function showDetails(entries, parentId, parentName, back, page) {
+    var menu = function () { showDetails(entries, parentId, parentName, back, page); };
+    var options = [choice("搜索或浏览此分类", function () {
+        detail = parentId;
+        detailName = parentName;
+        subgroupMenu = menu;
+        showSearch();
+    })];
+    entries.slice(page * pageSize, (page + 1) * pageSize).forEach(function (entry) {
+        var name = parentName ? parentName + " / " + entry[1] : entry[1];
+        options.push(choice(entry[1], function () {
+            if (entry[2]) {
+                showDetails(entry[2], entry[0], name, menu, 0);
+            } else {
+                detail = entry[0];
+                detailName = name;
+                subgroupMenu = menu;
+                showSearch();
+            }
+        }));
+    });
+    if (page > 0) {
+        options.push(choice("上一页", function () { showDetails(entries, parentId, parentName, back, page - 1); }));
+    }
+    if ((page + 1) * pageSize < entries.length) {
+        options.push(choice("下一页", function () { showDetails(entries, parentId, parentName, back, page + 1); }));
+    }
+    options.push(choice("返回上一级", back));
+    show(categories[category] + " / " + subgroupName + (parentName ? " / " + parentName : ""), options);
 }
 
 function filterLabel() {
-    return categories[category] + (subgroupName ? " / " + subgroupName : "");
+    return categories[category] + (subgroupName ? " / " + subgroupName : "")
+        + (detailName ? " / " + detailName : "");
+}
+
+function promptSearch() {
+    waitingForText = true;
+    cm.sendGetText("物品图鉴 · " + filterLabel() + "\r\n输入名称片段或完整 ID，留空可浏览。");
 }
 
 function showSearch() {
@@ -104,21 +179,18 @@ function showSearch() {
             keyword = "";
             runSearch();
         }),
-        choice("输入物品名称或 ID", function () {
-            waitingForText = true;
-            cm.sendGetText("物品图鉴 · " + filterLabel() + "\r\n输入物品名称的一部分或完整 ID，留空可浏览。");
-        }),
-        choice("返回分类", showCategories)
+        choice("输入名称或 ID", promptSearch),
+        choice("返回分类", subgroupMenu || showCategories)
     ]);
 }
 
 function runSearch() {
-    items = ItemGuide.search(category, subgroup, keyword);
+    items = ItemGuide.search(category, subgroup, detail, keyword);
     itemPage = 0;
     showItems(itemPage);
 }
 
-function showPage(title, list, page, row, go, back) {
+function showPage(title, list, page, row, go, back, search) {
     var options = [];
     var offset = page * pageSize;
     var size = list.size();
@@ -130,6 +202,9 @@ function showPage(title, list, page, row, go, back) {
     }
     if (offset + pageSize < size) {
         options.push(choice("下一页", function () { go(page + 1); }));
+    }
+    if (search) {
+        options.push(search);
     }
     options.push(back);
     if (size > 0) {
@@ -145,11 +220,12 @@ function showItems(page) {
         title += "\r\n没有符合条件的物品。";
     }
     showPage(title, items, page, function (id) {
-        return choice("#i" + id + "# #t" + id + "#", function () {
+        var label = String(ItemGuide.bookLabel(id));
+        return choice("#i" + id + "# #t" + id + "#" + (label ? " · " + label : ""), function () {
             itemId = id;
             loadDrops();
         });
-    }, showItems, choice("返回查询", showSearch));
+    }, showItems, choice("返回分类", subgroupMenu || showCategories), choice("修改关键词", promptSearch));
 }
 
 function loadDrops() {

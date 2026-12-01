@@ -134,6 +134,20 @@ public class MapleMap {
     private byte monsterRate;
     private volatile server.TrainingVacuum trainingVacuumOwner;
 
+    private volatile server.TrainingVacuum trainingBossOwner;
+
+    public synchronized boolean claimTrainingBoss(server.TrainingVacuum session) {
+        if (trainingBossOwner != null && trainingBossOwner != session) return false;
+        trainingBossOwner = session;
+        return true;
+    }
+
+    public synchronized void releaseTrainingVacuum(server.TrainingVacuum session, boolean bosses) {
+        if (bosses) {
+            if (trainingBossOwner == session) trainingBossOwner = null;
+        } else releaseTrainingVacuum(session);
+    }
+
     public synchronized boolean claimTrainingVacuum(server.TrainingVacuum session) {
         if (trainingVacuumOwner != null && trainingVacuumOwner != session) return false;
         trainingVacuumOwner = session;
@@ -4388,6 +4402,8 @@ public class MapleMap {
     }
 
     public void dispose() {
+        server.TrainingVacuum bossOwner = trainingBossOwner;
+        if (bossOwner != null) bossOwner.stop();
         server.TrainingVacuum pullOwner = trainingVacuumOwner;
         if (pullOwner != null) pullOwner.stop();
         trainingMonsterSilence = false;

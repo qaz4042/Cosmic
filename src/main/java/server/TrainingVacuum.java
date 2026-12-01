@@ -14,9 +14,10 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.Set;
 import java.util.concurrent.ScheduledFuture;
 
-/** Full-map, online-only pulling. Bosses and immobile scripted objects are excluded. */
+/** Full-map, online-only pulling. Ordinary pulls and in-place boss pins have separate map owners. */
 public final class TrainingVacuum implements Runnable {
     private static final Logger log = LoggerFactory.getLogger(TrainingVacuum.class);
+    private final boolean bosses;
     private final Character player;
     private final MapleMap map;
     private final Point origin;
@@ -28,15 +29,20 @@ public final class TrainingVacuum implements Runnable {
     private volatile ScheduledFuture<?> task;
 
     public TrainingVacuum(Character player, MapleMap map) {
+        this(player, map, false);
+    }
+
+    public TrainingVacuum(Character player, MapleMap map, boolean bosses) {
+        this.bosses = bosses;
         this.player = player;
         this.map = map;
         this.origin = new Point(player.getPosition());
-        Point grounded = map.getTrainingPullPosition(new Point(origin));
+        Point grounded = bosses ? null : map.getTrainingPullPosition(new Point(origin));
         Foothold floor = grounded == null ? null
                 : map.getFootholds().findBelow(new Point(grounded.x, grounded.y - 1));
         this.target = grounded == null ? null : new Point(grounded);
         this.foothold = floor == null ? 0 : floor.getId();
-        this.active = target != null && floor != null && !floor.isWall();
+        this.active = bosses || (target != null && floor != null && !floor.isWall());
     }
 
     public void start() {
@@ -47,7 +53,7 @@ public final class TrainingVacuum implements Runnable {
 
     public void stop() {
         if (!active && task == null && pinned.isEmpty()) {
-            map.releaseTrainingVacuum(this);
+            map.releaseTrainingVacuum(this, bosses);
             return;
         }
         active = false;
@@ -62,7 +68,7 @@ public final class TrainingVacuum implements Runnable {
             }
             pinned.clear();
         }
-        map.releaseTrainingVacuum(this);
+        map.releaseTrainingVacuum(this, bosses);
     }
 
     @Override
@@ -82,9 +88,9 @@ public final class TrainingVacuum implements Runnable {
             }
 
             // No distance filter or population cap: every eligible monster in
-            // this map instance joins the fixed pile, including later spawns.
+            // this map instance is pinned, including later spawns. Bosses stay in place.
             List<Monster> candidates = map.getAllMonsters().stream()
-                    .filter(m -> m.getMap() == map && m.isAlive() && !m.isBoss() && m.isMobile())
+                    .filter(m -> m.getMap() == map && m.isAlive() && (bosses ? m.isBoss() : !m.isBoss() && m.isMobile()))
                     .filter(m -> !m.isTrainingPositionPinned())
                     .toList();
             for (Monster monster : candidates) {
@@ -93,7 +99,8 @@ public final class TrainingVacuum implements Runnable {
                 synchronized (pinLock) {
                     if (!active) break;
                     pinned.add(monster);
-                    monster.pinTrainingPosition(target, foothold);
+                    monster.pinTrainingPosition(bosses ? new Point(monster.getPosition()) : target,
+                            bosses ? monster.getFh() : foothold);
                 }
             }
             TrainingAssist.sendVacuumCount(player);

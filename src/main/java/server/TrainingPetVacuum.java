@@ -4,6 +4,8 @@ import client.Character;
 import server.maps.MapItem;
 import server.maps.MapObjectType;
 import server.maps.MapleMap;
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.concurrent.ScheduledFuture;
 
@@ -16,7 +18,6 @@ public final class TrainingPetVacuum implements Runnable {
     private final MapleMap map;
     private volatile boolean active = true;
     private volatile ScheduledFuture<?> task;
-    private int nextDrop;
     public TrainingPetVacuum(Character player) { this.player = player; map = player.getMap(); }
     public static boolean accepts(int mask, boolean mesos) { return (mask & (mesos ? 1 : 2)) != 0; }
     public static int petIndex(Character player) {
@@ -43,16 +44,15 @@ public final class TrainingPetVacuum implements Runnable {
                 || player.getCashShop().isOpened() || c.getCM() != null) return;
         try {
             int attempts = 0;
-            var drops = map.getMapObjectsInRange(player.getPosition(), Double.POSITIVE_INFINITY,
+            var objects = map.getMapObjectsInRange(player.getPosition(), Double.POSITIVE_INFINITY,
                     List.of(MapObjectType.ITEM));
-            // Rotate batches so a full inventory cannot starve coins behind failed item pickups.
-            int start = drops.isEmpty() ? 0 : Math.floorMod(nextDrop, drops.size());
-            for (int n = 0; n < drops.size(); n++) {
-                int index = (start + n) % drops.size();
-                var object = drops.get(index);
-                nextDrop = index + 1;
+            // Pickup follows drop order: older items first, with object id breaking same-tick ties.
+            // A failed pickup stops this pass so a later drop cannot overtake an earlier one.
+            var drops = new ArrayList<MapItem>(objects.size());
+            for (var object : objects) drops.add((MapItem) object);
+            drops.sort(Comparator.comparingLong(MapItem::getDropTime).thenComparingInt(MapItem::getObjectId));
+            for (var item : drops) {
                 if (!active || player.getMap() != map || !player.isAlive() || player.isChangingMaps()) break;
-                var item = (MapItem) object;
                 if (item.isPickedUp() || item.isPlayerDrop() || !item.canBePickedBy(player)
                         || System.currentTimeMillis() - item.getDropTime() < 400) continue;
                 int mask = player.getTrainingPetVacuumMask();
@@ -60,8 +60,8 @@ public final class TrainingPetVacuum implements Runnable {
                 int id = item.getMeso() > 0 ? Integer.MAX_VALUE : item.getItemId();
                 if (player.isEquippedPetItemIgnore() && player.getExcludedItems().contains(id)) continue;
                 if (!player.needQuestItem(item.getQuest(), item.getItemId())) continue;
-                // Bounded batches, every eligible drop remains available on the next pass.
                 player.pickupItem(item, pet);
+                if (!item.isPickedUp()) break;
                 if (++attempts >= 40) break;
             }
         } catch (RuntimeException ex) {

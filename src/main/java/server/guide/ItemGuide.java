@@ -1,6 +1,5 @@
 package server.guide;
 
-import constants.inventory.ItemConstants;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import provider.Data;
@@ -32,6 +31,78 @@ public final class ItemGuide {
     }
 
     private record Item(int id, String name, int group) {
+        boolean matches(String keyword) {
+            return name.contains(keyword) || Integer.toString(id).equals(keyword)
+                    || aliases(id).stream().anyMatch(alias -> alias.contains(keyword))
+                    || (group == 23 && Catalog.BOOKS.getOrDefault(id, Book.EMPTY).names().stream()
+                    .anyMatch(skillName -> skillName.contains(keyword)));
+        }
+    }
+
+    private static List<String> aliases(int itemId) {
+        return switch (itemId) {
+            // Night Lord's Triple Throw skill book and mastery books (20 and 30).
+            case 2280010, 2290084, 2290085 -> List.of("三连环光击破", "三連環光擊破", "三飞", "三飛");
+            default -> List.of();
+        };
+    }
+
+    private record Book(Set<Integer> jobs, List<String> names, int masterLevel) {
+        private static final Book EMPTY = new Book(Set.of(), List.of(), 0);
+
+        boolean matchesJob(int job) {
+            if (job == -1) {
+                return jobs.stream().anyMatch(id -> id % 1000 == 0)
+                        || jobs.stream().filter(id -> id >= 100 && id < 600).map(id -> id / 100).distinct().count() == 5;
+            }
+            return job % 100 == 0 ? jobs.stream().anyMatch(id -> id / 100 == job / 100) : jobs.contains(job);
+        }
+    }
+
+    private static Map<Integer, Book> loadBooks() {
+        var items = DataProviderFactory.getDataProvider(WZFiles.ITEM);
+        var skills = DataProviderFactory.getDataProvider(WZFiles.STRING).getData("Skill.img");
+        Map<Integer, Book> books = new HashMap<>();
+        for (String file : List.of("Consume/0228.img", "Consume/0229.img")) {
+            Data bookData = items.getData(file);
+            if (bookData == null) {
+                continue;
+            }
+            for (Data row : bookData) {
+                Data info = row.getChildByPath("info");
+                if (info == null) {
+                    continue;
+                }
+                Data skillIds = info.getChildByPath("skill");
+                Set<Integer> jobs = new HashSet<>();
+                List<String> names = new ArrayList<>();
+                if (skillIds != null) {
+                    for (Data entry : skillIds) {
+                        int skillId = DataTool.getInt(entry);
+                        if (skillId > 0) {
+                            jobs.add(skillId / 10000);
+                            String name = DataTool.getString(skillId + "/name", skills, "");
+                            if (!name.isBlank()) {
+                                names.add(normalize(name));
+                            }
+                        }
+                    }
+                }
+                books.put(Integer.parseInt(row.getName()), new Book(jobs, names, DataTool.getInt("masterLevel", info, 0)));
+            }
+        }
+        return Map.copyOf(books);
+    }
+
+    public static String bookLabel(int itemId) {
+        return switch (itemId / 10_000) {
+            case 228 -> "技能书";
+            case 229 -> {
+                int level = Catalog.BOOKS.getOrDefault(itemId, Book.EMPTY).masterLevel();
+                yield level > 0 ? "精通手册 " + level : "精通手册";
+            }
+            default -> "";
+        };
     }
 
     public record Drop(int monsterId, String name, boolean questOnly) {
@@ -48,6 +119,8 @@ public final class ItemGuide {
                 .distinct()
                 .toList();
 
+        private static final Map<Integer, Book> BOOKS = loadBooks();
+
         private static final Data MONSTERS = DataProviderFactory.getDataProvider(WZFiles.STRING).getData("Mob.img");
     }
 
@@ -55,7 +128,7 @@ public final class ItemGuide {
         return switch (itemId / 1_000_000) {
             case 1 -> {
                 int kind = itemId / 10_000;
-                if (ItemConstants.isWeapon(itemId)) {
+                if (kind >= 130 && kind <= 149) {
                     yield 11;
                 }
                 if ((kind >= 101 && kind <= 103) || (kind >= 111 && kind <= 114)) {
@@ -86,6 +159,10 @@ public final class ItemGuide {
     }
 
     public static List<Integer> search(int category, int subgroup, String query) {
+        return search(category, subgroup, 0, query);
+    }
+
+    public static List<Integer> search(int category, int subgroup, int detail, String query) {
         String keyword = normalize(query);
         if (keyword.length() > 50) {
             return List.of();
@@ -93,7 +170,12 @@ public final class ItemGuide {
         return Catalog.ITEMS.stream()
                 .filter(item -> category == 0 || item.group() / 10 == category)
                 .filter(item -> subgroup == 0 || item.group() == subgroup)
-                .filter(item -> item.name().contains(keyword) || Integer.toString(item.id()).equals(keyword))
+                .filter(item -> detail == 0 || switch (subgroup) {
+                    case 11 -> item.id() / 10_000 == detail;
+                    case 23 -> Catalog.BOOKS.getOrDefault(item.id(), Book.EMPTY).matchesJob(detail);
+                    default -> false;
+                })
+                .filter(item -> item.matches(keyword))
                 .map(Item::id)
                 .toList();
     }

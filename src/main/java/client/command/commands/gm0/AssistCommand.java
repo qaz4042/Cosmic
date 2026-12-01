@@ -102,9 +102,9 @@ public class AssistCommand extends Command {
             handleAuto(player, params);
             return;
         }
-        if (params.length != 2 || !(params[0].equals("invincible") || params[0].equals("silence") || params[0].equals("vac"))
+        if (params.length != 2 || !(params[0].equals("invincible") || params[0].equals("silence") || params[0].equals("vac") || params[0].equals("boss"))
                 || !(params[1].equals("on") || params[1].equals("off"))) {
-            player.yellowMessage("Syntax: @assist status | invincible on/off | silence on/off | vac on/off | auto on [skillId]/off | off");
+            player.yellowMessage("Syntax: @assist status | invincible on/off | silence on/off | vac on/off | boss on/off | auto on [skillId]/off | off");
             return;
         }
         boolean enabled = params[1].equals("on");
@@ -115,6 +115,14 @@ public class AssistCommand extends Command {
         if (params[0].equals("invincible")) {
             player.setTrainingInvulnerable(enabled);
             player.yellowMessage("Invincible (you): " + player.isTrainingInvulnerable());
+        } else if (params[0].equals("boss")) {
+            if (enabled) {
+                if (!player.startTrainingBossFixed()) {
+                    player.yellowMessage("无法开启 Boss 固定：当前状态不可用或已有其他玩家开启。");
+                    return;
+                }
+            } else player.stopTrainingBossFixed();
+            player.yellowMessage("Boss 原地固定：" + (player.isTrainingBossFixedActive() ? "已开启" : "已关闭"));
         } else if (params[0].equals("vac")) {
             if (enabled) {
                 if (!player.startTrainingVacuum()) {
@@ -148,6 +156,8 @@ public class AssistCommand extends Command {
         String plan=rotations.get(player);
         if (plan!=null) player.sendPacket(PacketCreator.serverNotice(5,
                 "[TrainingAssist:rotation:v1] "+map.getId()+" "+plan));
+        player.sendPacket(PacketCreator.serverNotice(5, "[TrainingAssist:boss:v1] "
+                + map.getId() + " " + (player.isTrainingBossFixedActive() ? 1 : 0)));
         server.TrainingRapidCombat.sendState(player);
         TrainingAssist.sendVacuumCount(player);
         // Authoritative pin snapshots also cover viewers entering an active map.
@@ -175,10 +185,9 @@ public class AssistCommand extends Command {
             player.yellowMessage("Invalid skill ID.");
             return;
         }
-        // First closed loop: normal attack + the three verified pirate first-job attacks.
-        if (!server.TrainingSkillSupport.supported(skill)
-                || (skill != 0 && player.getSkillLevel(skill) <= 0)) {
-            player.yellowMessage("Supported: 0 (normal), learned 5001001 / 5001002 / 5001003.");
+        // Auto-hang accepts any learned skill; rapid mode remains separately rate-limited.
+        if (skill != 0 && player.getSkillLevel(skill) <= 0) {
+            player.yellowMessage("自动挂机技能无效：请使用普通攻击或已学技能。");
             return;
         }
         if (!player.isAlive() || !TrainingAssist.isAllowed(player.getMap())) {
