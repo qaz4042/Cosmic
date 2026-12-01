@@ -18,6 +18,22 @@ public class ItemGuideCommand extends Command {
                 || player.getMiniGame() != null || player.getHiredMerchant() != null) {
             return;
         }
-        client.getAbstractPlayerInteraction().openNpc(9209000, "item_guide");
+        Integer itemId = null;
+        if (params.length == 1) {
+            itemId = parseItemId(params[0]);
+        } else if (params.length >= 2 && "detail".equalsIgnoreCase(params[0])) {
+            itemId = parseItemId(params[1]);
+        }
+        client.getAbstractPlayerInteraction().openNpc(9209000, "item_guide",
+                itemId == null ? null : Integer.toString(itemId));
+    }
+
+    private Integer parseItemId(String value) {
+        try {
+            int itemId = Integer.parseInt(value);
+            return itemId > 0 ? itemId : null;
+        } catch (NumberFormatException ignored) {
+            return null;
+        }
     }
 }

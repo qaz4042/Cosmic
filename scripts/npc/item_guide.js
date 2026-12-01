@@ -44,10 +44,18 @@ var locations;
 var choices = [];
 var waitingForText = false;
 var pageSize = 6;
+var detailOnly = false;
 
 function start() {
     ItemGuide.warmSpawnIndex();
-    showCategories();
+    var argument = String(cm.getScriptArgument() || "");
+    if (/^[0-9]+$/.test(argument)) {
+        itemId = parseInt(argument, 10);
+        detailOnly = true;
+        loadDrops();
+    } else {
+        showCategories();
+    }
 }
 
 function action(mode, type, selection) {
@@ -239,6 +247,9 @@ function loadDrops() {
 }
 
 function backToItems() {
+    if (detailOnly) {
+        return choice("关闭并返回图鉴", function () { cm.dispose(); });
+    }
     return choice("返回物品列表", function () { showItems(itemPage); });
 }
 

@@ -356,13 +356,17 @@ public class AbstractPlayerInteraction {
     }
 
     public void openNpc(int npcid, String script) {
+        openNpc(npcid, script, null);
+    }
+
+    public void openNpc(int npcid, String script, String argument) {
         if (c.getCM() != null) {
             return;
         }
 
         c.removeClickedNPC();
         NPCScriptManager.getInstance().dispose(c);
-        NPCScriptManager.getInstance().start(c, npcid, script, null);
+        NPCScriptManager.getInstance().start(c, npcid, script, argument, null);
     }
 
     public int getQuestStatus(int id) {

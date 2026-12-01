@@ -69,15 +69,19 @@ public class NPCScriptManager extends AbstractScriptManager {
     }
 
     public boolean start(Client c, int npc, String fileName, Character chr) {
-        return start(c, npc, -1, fileName, chr);
+        return start(c, npc, -1, fileName, null, chr, false, "cm");
+    }
+
+    public boolean start(Client c, int npc, String fileName, String argument, Character chr) {
+        return start(c, npc, -1, fileName, argument, chr, false, "cm");
     }
 
     public boolean start(Client c, int npc, int oid, String fileName, Character chr) {
-        return start(c, npc, oid, fileName, chr, false, "cm");
+        return start(c, npc, oid, fileName, null, chr, false, "cm");
     }
 
     public boolean start(Client c, ScriptedItem scriptItem, Character chr) {
-        return start(c, scriptItem.getNpc(), -1, scriptItem.getScript(), chr, true, "im");
+        return start(c, scriptItem.getNpc(), -1, scriptItem.getScript(), null, chr, true, "im");
     }
 
     public void start(String filename, Client c, int npc, List<PartyCharacter> chrs) {
@@ -111,9 +115,10 @@ public class NPCScriptManager extends AbstractScriptManager {
         }
     }
 
-    private boolean start(Client c, int npc, int oid, String fileName, Character chr, boolean itemScript, String engineName) {
+    private boolean start(Client c, int npc, int oid, String fileName, String argument, Character chr, boolean itemScript, String engineName) {
         try {
             final NPCConversationManager cm = new NPCConversationManager(c, npc, oid, fileName, itemScript);
+            cm.setScriptArgument(argument);
             if (cms.containsKey(c)) {
                 dispose(c);
             }

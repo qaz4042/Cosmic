@@ -83,6 +83,7 @@ public class NPCConversationManager extends AbstractPlayerInteraction {
     private int npcOid;
     private String scriptName;
     private String getText;
+    private String scriptArgument;
     private boolean itemScript;
     private List<PartyCharacter> otherParty;
 
@@ -127,6 +128,14 @@ public class NPCConversationManager extends AbstractPlayerInteraction {
 
     public String getScriptName() {
         return scriptName;
+    }
+
+    public String getScriptArgument() {
+        return scriptArgument;
+    }
+
+    public void setScriptArgument(String scriptArgument) {
+        this.scriptArgument = scriptArgument;
     }
 
     public boolean isItemScript() {
