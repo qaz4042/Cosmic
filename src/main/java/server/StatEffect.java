@@ -146,6 +146,7 @@ public class StatEffect {
     private double prop;
     private int itemCon, itemConNo;
     private int damage, attackCount, fixdamage;
+    private boolean hasDamage;
     private Point lt, rb;
     private short bulletCount, bulletConsume;
     private byte mapProtection;
@@ -480,6 +481,7 @@ public class StatEffect {
         ret.x = x;
         ret.y = DataTool.getInt("y", source, 0);
 
+        ret.hasDamage = source.getChildByPath("damage") != null;
         ret.damage = DataTool.getIntConvert("damage", source, 100);
         ret.fixdamage = DataTool.getIntConvert("fixdamage", source, -1);
         ret.attackCount = DataTool.getIntConvert("attackCount", source, 1);
@@ -1904,6 +1906,17 @@ public class StatEffect {
 
     public int getDamage() {
         return damage;
+    }
+
+    /**
+     * Attack multiplier for damage formulas. Bomb-family skills such as Arrow Bomb
+     * store this value in x when the WZ data has no damage key.
+     */
+    public int getDamagePercent() {
+        if (hasDamage) {
+            return damage;
+        }
+        return x > 0 ? x : damage;
     }
 
     public int getAttackCount() {

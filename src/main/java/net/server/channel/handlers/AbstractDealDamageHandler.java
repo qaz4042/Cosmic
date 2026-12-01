@@ -697,7 +697,7 @@ public abstract class AbstractDealDamageHandler extends AbstractPacketHandler {
                 calcDmgMax = (int) Math.floor(calcDmgMax * 1.5);
             } else {
                 // Normal damage formula for skills
-                calcDmgMax = calcDmgMax * effect.getDamage() / 100;
+                calcDmgMax = calcDmgMax * effect.getDamagePercent() / 100;
             }
         }
 

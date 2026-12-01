@@ -47,6 +47,7 @@ import java.util.Set;
  */
 public class Shop {
     private static final Logger log = LoggerFactory.getLogger(Shop.class);
+    public static final short MAX_BUY_QUANTITY = Short.MAX_VALUE;
     private static final Set<Integer> rechargeableItems = new LinkedHashSet<>();
 
     private final int id;
@@ -309,11 +310,11 @@ public class Shop {
                                 recharges.remove(Integer.valueOf(starItem.getItemId()));
                             }
                         } else {
-                            ret.addItem(new ShopItem((short) 1000, rs.getInt("itemid"), rs.getInt("price"), rs.getInt("pitch")));
+                            ret.addItem(new ShopItem(MAX_BUY_QUANTITY, rs.getInt("itemid"), rs.getInt("price"), rs.getInt("pitch")));
                         }
                     }
                     for (Integer recharge : recharges) {
-                        ret.addItem(new ShopItem((short) 1000, recharge, 0, 0));
+                        ret.addItem(new ShopItem(MAX_BUY_QUANTITY, recharge, 0, 0));
                     }
                 }
             }

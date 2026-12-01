@@ -35,6 +35,14 @@ public class DatabaseConnection {
         return dataSource.getConnection();
     }
 
+    public static DataSource getDataSource() {
+        if (dataSource == null) {
+            throw new IllegalStateException("Unable to get data source - connection pool is uninitialized");
+        }
+
+        return dataSource;
+    }
+
     public static Handle getHandle() {
         if (jdbi == null) {
             throw new IllegalStateException("Unable to get handle - connection pool is uninitialized");

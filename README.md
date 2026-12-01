@@ -72,6 +72,8 @@ You will start by installing the database server and database client. Then you w
    2. "Create new" -> "Database" -> database name should be "cosmic" -> "OK"
 5. Done. The database is now ready. Once the Cosmic server starts, it will create tables and populate some of them with initial data.
 
+Database migrations are applied automatically at startup. Liquibase owns the historical schema and seed data; add new SQL migrations under `src/main/resources/db/flyway/` using `V2__short_description.sql` and newer.
+
 ### 2 - Server
 You will start by cloning the repository, then configure the database properties and lastly start the server.
 

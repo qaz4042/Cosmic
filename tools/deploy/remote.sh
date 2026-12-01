@@ -102,7 +102,8 @@ fi
 
 mkdir -p releases
 release=$(mktemp -d "$PWD/releases/$(date +%Y%m%d-%H%M%S)-XXXXXXXX")
-mv -- "$upload" "$release/candidate"
+mkdir "$release/candidate"
+cp -R -- "$upload/." "$release/candidate/"
 upload=$release/candidate
 backup=$release/backup
 files backup

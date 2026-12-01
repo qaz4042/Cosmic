@@ -7,8 +7,8 @@ usage() {
   sh deploy.sh [--check] [--allow-migrations] <发布 JAR> [脚本目录]
 
 脚本目录以 Cosmic 的 scripts/ 为根，例如其中的 npc/123.js 会发布到 scripts/npc/123.js。
---check 只上传到临时目录并检查发布内容。
---allow-migrations 允许启动时应用与线上不同的 Liquibase 资源。
+--check 只上传到暂存缓存并检查发布内容，不改动线上文件。
+--allow-migrations 允许启动时应用与线上不同的数据库迁移。
 HELP
 }
 
@@ -32,12 +32,8 @@ fi
 
 tool_dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 stage=$(mktemp -d)
-remote_stage=
 cleanup() {
     rm -rf -- "$stage"
-    if [ -n "$remote_stage" ]; then
-        ssh -o BatchMode=yes my4g "rm -rf -- '$remote_stage'" </dev/null || true
-    fi
 }
 trap cleanup EXIT
 trap 'exit 130' INT
@@ -50,16 +46,11 @@ if [ "$#" -eq 2 ]; then
     cp -R -- "$2/." "$stage/scripts/"
 fi
 cp "$tool_dir/release-files.py" "$stage/"
-COPYFILE_DISABLE=1 tar --format ustar -C "$stage" -czf "$stage/upload.tar.gz" \
-    Cosmic.jar release-files.py ${2:+scripts}
 
-remote_stage=$(ssh -o BatchMode=yes -o ConnectTimeout=8 my4g \
-    'mktemp -d /opt/maple-poc/.cosmic-upload.XXXXXXXX')
-case "$remote_stage" in
-    /opt/maple-poc/.cosmic-upload.????????) ;;
-    *) remote_stage=; printf '服务器返回了无效的暂存路径。\n' >&2; exit 1 ;;
-esac
-scp -q -o BatchMode=yes "$stage/upload.tar.gz" "my4g:$remote_stage/upload.tar.gz"
-ssh -o BatchMode=yes my4g "tar -xzf '$remote_stage/upload.tar.gz' -C '$remote_stage' && rm '$remote_stage/upload.tar.gz'"
-ssh -o BatchMode=yes my4g "sh -s -- '$mode' '$remote_stage' '$migrations'" \
+# 与远端上次上传的同名文件做增量比对；JAR 未变的字节块不再重传。
+# 远端缓存仅作传输基线，线上文件仍由 remote.sh 在发布目录内备份和原子替换。
+remote_cache=/opt/maple-poc/.cosmic-release-cache
+rsync -a --delete -e "ssh -o BatchMode=yes -o ConnectTimeout=8" \
+    "$stage/" "my4g:$remote_cache/"
+ssh -o BatchMode=yes my4g "sh -s -- '$mode' '$remote_cache' '$migrations'" \
     < "$tool_dir/remote.sh"
