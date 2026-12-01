@@ -44,10 +44,14 @@ public class ItemId {
     }
 
     // Potion
+    public static final int RED_POTION = 2000000;
     public static final int WHITE_POTION = 2000002;
     public static final int BLUE_POTION = 2000003;
     public static final int ORANGE_POTION = 2000001;
     public static final int MANA_ELIXIR = 2000006;
+
+    // Travel
+    public static final int NEAREST_TOWN_RETURN_SCROLL = 2030000;
 
     // HP/MP recovery
     public static final int SORCERERS_POTION = 2022337;

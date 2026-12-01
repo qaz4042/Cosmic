@@ -23,6 +23,7 @@ import client.Client;
 import client.Job;
 import client.creator.CharacterFactory;
 import client.creator.CharacterFactoryRecipe;
+import client.creator.StarterBenefits;
 import client.inventory.InventoryType;
 import constants.id.ItemId;
 import constants.id.MapId;
@@ -34,6 +35,7 @@ public class BeginnerCreator extends CharacterFactory {
 
     private static CharacterFactoryRecipe createRecipe(Job job, int level, int map, int top, int bottom, int shoes, int weapon) {
         CharacterFactoryRecipe recipe = new CharacterFactoryRecipe(job, level, map, top, bottom, shoes, weapon);
+        StarterBenefits.apply(recipe);
         giveItem(recipe, ItemId.BEGINNERS_GUIDE, 1, InventoryType.ETC);
         return recipe;
     }
