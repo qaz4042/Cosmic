@@ -419,30 +419,9 @@ public class DueyProcessor {
                         return;
                     }
 
-                    Item dpItem = dp.getItem();
-                    if (dpItem != null) {
-                        if (!c.getPlayer().canHoldMeso(dp.getMesos())) {
-                            c.sendPacket(PacketCreator.sendDueyMSG(Actions.TOCLIENT_RECV_UNKNOWN_ERROR.getCode()));
-                            return;
-                        }
-
-                        if (!InventoryManipulator.checkSpace(c, dpItem.getItemId(), dpItem.getQuantity(), dpItem.getOwner())) {
-                            int itemid = dpItem.getItemId();
-                            if (ItemInformationProvider.getInstance().isPickupRestricted(itemid) && c.getPlayer().getInventory(ItemConstants.getInventoryType(itemid)).findById(itemid) != null) {
-                                c.sendPacket(PacketCreator.sendDueyMSG(Actions.TOCLIENT_RECV_RECEIVER_WITH_UNIQUE.getCode()));
-                            } else {
-                                c.sendPacket(PacketCreator.sendDueyMSG(Actions.TOCLIENT_RECV_NO_FREE_SLOTS.getCode()));
-                            }
-
-                            return;
-                        } else {
-                            InventoryManipulator.addFromDrop(c, dpItem, false);
-                        }
+                    if (deliverPackage(c, dp)) {
+                        dueyRemovePackage(c, packageId, false);
                     }
-
-                    c.getPlayer().gainMeso(dp.getMesos(), false);
-
-                    dueyRemovePackage(c, packageId, false);
                 } catch (SQLException e) {
                     e.printStackTrace();
                 }
@@ -450,6 +429,41 @@ public class DueyProcessor {
                 c.releaseClient();
             }
         }
+    }
+
+    static boolean deliverPackage(Client c, DueyPackage dp) {
+        Character player = c.getPlayer();
+        Item item = dp.getItem();
+        if (item != null) {
+            if (!player.canHoldMeso(dp.getMesos())) {
+                c.sendPacket(PacketCreator.sendDueyMSG(Actions.TOCLIENT_RECV_UNKNOWN_ERROR.getCode()));
+                return false;
+            }
+
+            Inventory inventory = player.getInventory(item.getInventoryType());
+            // Keep the exact stack capacity check and insertion in the same lock.
+            inventory.lockInventory();
+            try {
+                if (!InventoryManipulator.checkSpace(c, item)) {
+                    int itemId = item.getItemId();
+                    if (ItemInformationProvider.getInstance().isPickupRestricted(itemId) && player.haveItemWithId(itemId, true)) {
+                        c.sendPacket(PacketCreator.sendDueyMSG(Actions.TOCLIENT_RECV_RECEIVER_WITH_UNIQUE.getCode()));
+                    } else {
+                        c.sendPacket(PacketCreator.sendDueyMSG(Actions.TOCLIENT_RECV_NO_FREE_SLOTS.getCode()));
+                    }
+                    return false;
+                }
+                if (!InventoryManipulator.addFromDrop(c, item, false)) {
+                    c.sendPacket(PacketCreator.sendDueyMSG(Actions.TOCLIENT_RECV_UNKNOWN_ERROR.getCode()));
+                    return false;
+                }
+            } finally {
+                inventory.unlockInventory();
+            }
+        }
+
+        player.gainMeso(dp.getMesos(), false);
+        return true;
     }
 
     public static void dueySendTalk(Client c, boolean quickDelivery) {

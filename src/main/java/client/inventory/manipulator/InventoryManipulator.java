@@ -292,6 +292,14 @@ public class InventoryManipulator {
     }
 
     public static boolean checkSpace(Client c, int itemid, int quantity, String owner) {
+        return checkSpace(c, itemid, quantity, owner, null);
+    }
+
+    public static boolean checkSpace(Client c, Item item) {
+        return checkSpace(c, item.getItemId(), item.getQuantity(), item.getOwner(), item);
+    }
+
+    private static boolean checkSpace(Client c, int itemid, int quantity, String owner, Item item) {
         ItemInformationProvider ii = ItemInformationProvider.getInstance();
         InventoryType type = ItemConstants.getInventoryType(itemid);
         Character chr = c.getPlayer();
@@ -310,14 +318,15 @@ public class InventoryManipulator {
             List<Item> existing = inv.listById(itemid);
 
             final int numSlotsNeeded;
-            if (ItemConstants.isRechargeable(itemid)) {
+            if (ItemConstants.isRechargeable(itemid) || (item != null && item.getPetId() != -1)) {
                 numSlotsNeeded = 1;
             } else {
                 if (existing.size() > 0) // first update all existing slots to slotMax
                 {
                     for (Item eItem : existing) {
                         short oldQ = eItem.getQuantity();
-                        if (oldQ < slotMax && owner.equals(eItem.getOwner())) {
+                        if (oldQ < slotMax && owner.equals(eItem.getOwner())
+                                && (item == null || item.getFlag() == eItem.getFlag())) {
                             short newQ = (short) Math.min(oldQ + quantity, slotMax);
                             quantity -= (newQ - oldQ);
                         }
