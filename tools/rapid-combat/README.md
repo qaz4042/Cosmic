@@ -1,6 +1,6 @@
 # Rapid combat test overlay
 
-See [feature and acceptance record](../../../../docs/快速战斗-高频连发.md).
+See [feature and acceptance record](../../../../docs/专题/快速战斗-高频连发.md).
 
 The local main branch does not contain every deployed training extension. `source/`
 snapshots the three affected deployment classes with this feature's minimal edits.
