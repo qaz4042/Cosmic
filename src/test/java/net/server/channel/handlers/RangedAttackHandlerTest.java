@@ -1,11 +1,15 @@
 package net.server.channel.handlers;
 
+import client.BuffStat;
 import client.Character;
 import client.Client;
 import client.inventory.Inventory;
 import client.inventory.InventoryType;
 import client.inventory.Item;
 import client.inventory.WeaponType;
+import constants.skills.NightWalker;
+import constants.skills.SuperGM;
+import constants.skills.WindArcher;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import provider.DataProvider;
@@ -33,6 +37,28 @@ class RangedAttackHandlerTest {
             data.when(() -> DataProviderFactory.getDataProvider(any())).thenReturn(mock(DataProvider.class));
             Class.forName("server.ItemInformationProvider");
         }
+    }
+
+    @Test
+    void clearsNightWalkerDarkSightByActiveSourceWithoutLearningVanish() {
+        Character player = mock(Character.class);
+        when(player.getBuffSource(BuffStat.DARKSIGHT)).thenReturn(NightWalker.DARK_SIGHT);
+        AbstractDealDamageHandler.cancelAttackConcealment(player, false);
+        verify(player).cancelEffectFromBuffStat(BuffStat.DARKSIGHT);
+        verify(player).cancelBuffStats(BuffStat.DARKSIGHT);
+    }
+
+    @Test
+    void keepsGmHideAndOnlyClearsWindWalkWhenTheAttackCanConsumeIt() {
+        Character player = mock(Character.class);
+        when(player.getBuffSource(BuffStat.DARKSIGHT)).thenReturn(SuperGM.HIDE);
+        when(player.getBuffSource(BuffStat.WIND_WALK)).thenReturn(WindArcher.WIND_WALK);
+        AbstractDealDamageHandler.cancelAttackConcealment(player, false);
+        verify(player, never()).cancelBuffStats(any());
+        AbstractDealDamageHandler.cancelAttackConcealment(player, true);
+        verify(player, never()).cancelBuffStats(BuffStat.DARKSIGHT);
+        verify(player).cancelEffectFromBuffStat(BuffStat.WIND_WALK);
+        verify(player).cancelBuffStats(BuffStat.WIND_WALK);
     }
 
     @Test

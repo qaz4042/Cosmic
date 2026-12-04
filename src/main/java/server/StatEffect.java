@@ -1909,14 +1909,11 @@ public class StatEffect {
     }
 
     /**
-     * Attack multiplier for damage formulas. Bomb-family skills such as Arrow Bomb
-     * store this value in x when the WZ data has no damage key.
+     * Attack multiplier for damage formulas. v83 Arrow Bomb stores this value in x
+     * when its WZ data has no damage key. Other skills can use x for unrelated effects.
      */
     public int getDamagePercent() {
-        if (hasDamage) {
-            return damage;
-        }
-        return x > 0 ? x : damage;
+        return skill && sourceid == Hunter.ARROW_BOMB && !hasDamage && x > 0 ? x : damage;
     }
 
     public int getAttackCount() {

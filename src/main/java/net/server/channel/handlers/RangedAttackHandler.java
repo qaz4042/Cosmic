@@ -38,11 +38,8 @@ import constants.inventory.ItemConstants;
 import constants.skills.Aran;
 import constants.skills.Buccaneer;
 import constants.skills.NightLord;
-import constants.skills.Rogue;
-import constants.skills.NightWalker;
 import constants.skills.Shadower;
 import constants.skills.ThunderBreaker;
-import constants.skills.WindArcher;
 import net.packet.InPacket;
 import net.packet.Packet;
 import server.ItemInformationProvider;
@@ -204,16 +201,7 @@ public final class RangedAttackHandler extends AbstractDealDamageHandler {
                     }
                 }
 
-                if ((chr.getSkillLevel(SkillFactory.getSkill(NightWalker.VANISH)) > 0
-                        || chr.getSkillLevel(SkillFactory.getSkill(Rogue.DARK_SIGHT)) > 0)
-                        && chr.getBuffedValue(BuffStat.DARKSIGHT) != null) {
-                    chr.cancelEffectFromBuffStat(BuffStat.DARKSIGHT);
-                    chr.cancelBuffStats(BuffStat.DARKSIGHT);
-                } else if (chr.getSkillLevel(SkillFactory.getSkill(WindArcher.WIND_WALK)) > 0 && chr.getBuffedValue(BuffStat.WIND_WALK) != null && attack.numAttacked > 0) {
-                    chr.cancelEffectFromBuffStat(BuffStat.WIND_WALK);
-                    chr.cancelBuffStats(BuffStat.WIND_WALK);
-                }
-
+                cancelAttackConcealment(chr, attack.numAttacked > 0);
                 applyAttack(attack, chr, bulletCount);
             }
         }

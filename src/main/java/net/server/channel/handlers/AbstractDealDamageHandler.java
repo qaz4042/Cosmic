@@ -155,6 +155,18 @@ public abstract class AbstractDealDamageHandler extends AbstractPacketHandler {
     // TODO: add position
     public record AttackTarget(short delay, List<Integer> damageLines) {}
 
+    protected static void cancelAttackConcealment(Character chr, boolean consumeWindWalk) {
+        int darkSight = chr.getBuffSource(BuffStat.DARKSIGHT);
+        if (darkSight == Rogue.DARK_SIGHT || darkSight == NightWalker.DARK_SIGHT) {
+            chr.cancelEffectFromBuffStat(BuffStat.DARKSIGHT);
+            chr.cancelBuffStats(BuffStat.DARKSIGHT);
+        }
+        if (consumeWindWalk && chr.getBuffSource(BuffStat.WIND_WALK) == WindArcher.WIND_WALK) {
+            chr.cancelEffectFromBuffStat(BuffStat.WIND_WALK);
+            chr.cancelBuffStats(BuffStat.WIND_WALK);
+        }
+    }
+
     protected void applyAttack(AttackInfo attack, final Character player, int attackCount) {
         final MapleMap map = player.getMap();
         if (server.TrainingRapidCombat.active(player) &&

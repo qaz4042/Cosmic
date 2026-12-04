@@ -81,7 +81,7 @@ public class Summon extends AbstractAnimatedMapObject {
     }
 
     public boolean isStationary() {
-        return (skill == 3111002 || skill == 3211002 || skill == 5211001 || skill == 13111004);
+        return movementType == SummonMovementType.STATIONARY;
     }
 
     public byte getSkillLevel() {

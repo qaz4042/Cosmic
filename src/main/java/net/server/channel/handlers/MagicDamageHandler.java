@@ -32,8 +32,6 @@ import constants.skills.Bishop;
 import constants.skills.Evan;
 import constants.skills.FPArchMage;
 import constants.skills.ILArchMage;
-import constants.skills.NightWalker;
-import constants.skills.Rogue;
 import net.packet.InPacket;
 import net.packet.Packet;
 import server.StatEffect;
@@ -83,12 +81,7 @@ public final class MagicDamageHandler extends AbstractDealDamageHandler {
                 chr.addCooldown(attack.skill, currentServerTime(), SECONDS.toMillis(effect_.getCooldown()));
             }
         }
-        if ((chr.getSkillLevel(SkillFactory.getSkill(NightWalker.VANISH)) > 0
-                || chr.getSkillLevel(SkillFactory.getSkill(Rogue.DARK_SIGHT)) > 0)
-                && chr.getBuffedValue(BuffStat.DARKSIGHT) != null) {
-            chr.cancelEffectFromBuffStat(BuffStat.DARKSIGHT);
-            chr.cancelBuffStats(BuffStat.DARKSIGHT);
-        }
+        cancelAttackConcealment(chr, attack.numAttacked > 0);
         applyAttack(attack, chr, effect.getAttackCount());
         Skill eaterSkill = SkillFactory.getSkill((chr.getJob().getId() - (chr.getJob().getId() % 10)) * 10000);// MP Eater, works with right job
         int eaterLevel = chr.getSkillLevel(eaterSkill);
