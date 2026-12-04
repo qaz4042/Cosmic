@@ -6680,12 +6680,16 @@ public class Character extends AbstractCharacterObject implements server.Trainin
         return spGain;
     }
 
+    static int getLevelUpSpGain(Job job) {
+        return GameConstants.getJobBranch(job) == 1 ? 4 : 3;
+    }
+
     private void levelUpGainSp() {
         if (GameConstants.getJobBranch(job) == 0) {
             return;
         }
 
-        int spGain = 3;
+        int spGain = getLevelUpSpGain(job);
         if (YamlConfig.config.server.USE_ENFORCE_JOB_SP_RANGE && !GameConstants.hasSPTable(job)) {
             spGain = getSpGain(spGain, job);
         }

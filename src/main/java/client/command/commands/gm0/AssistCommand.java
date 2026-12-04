@@ -52,6 +52,7 @@ public class AssistCommand extends Command {
             try {
                 String plan=server.TrainingSkillSupport.validate(player,params);
                 int first=Integer.parseInt(plan.substring(0,plan.indexOf(':')));
+                server.TrainingRapidCombat.stop(player);
                 player.setTrainingAutoSkill(first); rotations.put(player,plan);
                 player.yellowMessage("技能轮换已开启；手动操作不会关闭，F8 可停止。");
             } catch (IllegalArgumentException ex) { player.yellowMessage("轮换无效：最多4个已学支持技能，间隔0.2～600秒，不能重复。"); }
@@ -168,8 +169,9 @@ public class AssistCommand extends Command {
     }
 
     private void handleAuto(Character player, String[] params) {
-        rotations.remove(player);
         if (params.length == 2 && params[1].equals("off")) {
+            rotations.remove(player);
+            server.TrainingRapidCombat.stop(player);
             player.setTrainingAutoSkill(-1);
             sendAutoState(player, -1);
             return;
@@ -185,15 +187,16 @@ public class AssistCommand extends Command {
             player.yellowMessage("Invalid skill ID.");
             return;
         }
-        // Auto-hang accepts any learned skill; rapid mode remains separately rate-limited.
-        if (skill != 0 && player.getSkillLevel(skill) <= 0) {
-            player.yellowMessage("自动挂机技能无效：请使用普通攻击或已学技能。");
+        if (!server.TrainingSkillSupport.canUse(player, skill)) {
+            player.yellowMessage("自动挂机技能无效：请使用普通攻击或已学主动技能。");
             return;
         }
         if (!player.isAlive() || !TrainingAssist.isAllowed(player.getMap())) {
             player.yellowMessage("Enable assists only while alive in a configured training map.");
             return;
         }
+        rotations.remove(player);
+        server.TrainingRapidCombat.stop(player);
         player.setTrainingAutoSkill(skill);
         sendAutoState(player, skill);
         player.yellowMessage("自动挂机已开启，可在 F8 面板取消勾选或全部停止。");

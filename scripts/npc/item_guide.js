@@ -49,8 +49,10 @@ var detailOnly = false;
 function start() {
     ItemGuide.warmSpawnIndex();
     var argument = String(cm.getScriptArgument() || "");
-    if (/^[0-9]+$/.test(argument)) {
-        itemId = parseInt(argument, 10);
+    var requestedItemId = Number(argument);
+    if (requestedItemId > 0 && requestedItemId <= 2147483647
+            && Math.floor(requestedItemId) === requestedItemId && String(requestedItemId) === argument) {
+        itemId = requestedItemId;
         detailOnly = true;
         loadDrops();
     } else {
