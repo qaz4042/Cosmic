@@ -175,28 +175,38 @@ public class InventoryManipulator {
     }
 
     public static boolean addFromDrop(Client c, Item item, boolean show) {
-        return addFromDrop(c, item, show, item.getPetId());
+        return addFromDrop(c, item, show, true);
+    }
+
+    public static boolean addFromDrop(Client c, Item item, boolean show, boolean showFailure) {
+        return addFromDrop(c, item, show, item.getPetId(), showFailure);
     }
 
     public static boolean addFromDrop(Client c, Item item, boolean show, int petId) {
+        return addFromDrop(c, item, show, petId, true);
+    }
+
+    private static boolean addFromDrop(Client c, Item item, boolean show, int petId, boolean showFailure) {
         Character chr = c.getPlayer();
         InventoryType type = item.getInventoryType();
 
         Inventory inv = chr.getInventory(type);
         inv.lockInventory();
         try {
-            return addFromDropInternal(c, chr, type, inv, item, show, petId);
+            return addFromDropInternal(c, chr, type, inv, item, show, petId, showFailure);
         } finally {
             inv.unlockInventory();
         }
     }
 
-    private static boolean addFromDropInternal(Client c, Character chr, InventoryType type, Inventory inv, Item item, boolean show, int petId) {
+    private static boolean addFromDropInternal(Client c, Character chr, InventoryType type, Inventory inv, Item item, boolean show, int petId, boolean showFailure) {
         ItemInformationProvider ii = ItemInformationProvider.getInstance();
         int itemid = item.getItemId();
         if (ii.isPickupRestricted(itemid) && chr.haveItemWithId(itemid, true)) {
-            c.sendPacket(PacketCreator.getInventoryFull());
-            c.sendPacket(PacketCreator.showItemUnavailable());
+            if (showFailure) {
+                c.sendPacket(PacketCreator.getInventoryFull());
+                c.sendPacket(PacketCreator.showItemUnavailable());
+            }
             return false;
         }
         short quantity = item.getQuantity();
@@ -232,8 +242,10 @@ public class InventoryManipulator {
                     nItem.setFlag(item.getFlag());
                     short newSlot = inv.addItem(nItem);
                     if (newSlot == -1) {
-                        c.sendPacket(PacketCreator.getInventoryFull());
-                        c.sendPacket(PacketCreator.getShowInventoryFull());
+                        if (showFailure) {
+                            c.sendPacket(PacketCreator.getInventoryFull());
+                            c.sendPacket(PacketCreator.getShowInventoryFull());
+                        }
                         item.setQuantity((short) (quantity + newQ));
                         return false;
                     }
@@ -251,8 +263,10 @@ public class InventoryManipulator {
 
                 short newSlot = inv.addItem(nItem);
                 if (newSlot == -1) {
-                    c.sendPacket(PacketCreator.getInventoryFull());
-                    c.sendPacket(PacketCreator.getShowInventoryFull());
+                    if (showFailure) {
+                        c.sendPacket(PacketCreator.getInventoryFull());
+                        c.sendPacket(PacketCreator.getShowInventoryFull());
+                    }
                     return false;
                 }
                 nItem.setPosition(newSlot);
@@ -266,8 +280,10 @@ public class InventoryManipulator {
         } else if (quantity == 1) {
             short newSlot = inv.addItem(item);
             if (newSlot == -1) {
-                c.sendPacket(PacketCreator.getInventoryFull());
-                c.sendPacket(PacketCreator.getShowInventoryFull());
+                if (showFailure) {
+                    c.sendPacket(PacketCreator.getInventoryFull());
+                    c.sendPacket(PacketCreator.getShowInventoryFull());
+                }
                 return false;
             }
             item.setPosition(newSlot);
@@ -277,8 +293,10 @@ public class InventoryManipulator {
             }
         } else {
             log.warn("Tried to pickup Equip id {} containing more than 1 quantity --> {}", itemid, quantity);
-            c.sendPacket(PacketCreator.getInventoryFull());
-            c.sendPacket(PacketCreator.showItemUnavailable());
+            if (showFailure) {
+                c.sendPacket(PacketCreator.getInventoryFull());
+                c.sendPacket(PacketCreator.showItemUnavailable());
+            }
             return false;
         }
         if (show) {

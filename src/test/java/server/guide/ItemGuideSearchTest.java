@@ -36,7 +36,7 @@ class ItemGuideSearchTest {
                 var items = mock(ItemInformationProvider.class);
                 provider.when(ItemInformationProvider::getInstance).thenReturn(items);
                 var catalog = new ArrayList<Pair<Integer, String>>();
-                for (int id : List.of(2280002, 2280006, 2280010, 2290084, 2290085)) {
+                for (int id : List.of(2000000, 2280002, 2280006, 2280010, 2290060, 2290061, 2290084, 2290085)) {
                     catalog.add(new Pair<>(id, DataTool.getString(id + "/name", consume)));
                 }
                 catalog.add(new Pair<>(1302000, "Sword"));
@@ -48,6 +48,10 @@ class ItemGuideSearchTest {
                     assertEquals(books, ItemGuide.search(2, 23, query), query);
                     assertTrue(ItemGuide.search(2, 22, query).isEmpty(), query);
                 }
+                for (String query : List.of("暴风箭雨", "Hurricane")) {
+                    assertEquals(List.of(2290060, 2290061), ItemGuide.search(2, 23, query), query);
+                }
+                assertEquals(List.of(2000000), ItemGuide.search(2, 21, "红色药水"));
                 assertEquals(List.of(2280010), ItemGuide.search(2, 23, "2280010"));
                 assertEquals(books, ItemGuide.search(2, 23, 412, "三"));
                 assertEquals(books, ItemGuide.search(2, 23, 400, "三"));

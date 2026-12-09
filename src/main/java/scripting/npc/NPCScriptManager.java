@@ -134,7 +134,7 @@ public class NPCScriptManager extends AbstractScriptManager {
                         engine = getInvocableScriptEngine("item/" + fileName + ".js", c);
                     }
                 }
-                if (engine == null) {
+                if (engine == null && (fileName == null || itemScript || oid != -1)) {
                     engine = getInvocableScriptEngine("npc/" + npc + ".js", c);
                     cm.resetItemScript();
                 }
@@ -153,7 +153,9 @@ public class NPCScriptManager extends AbstractScriptManager {
                     try {
                         iv.invokeFunction("start", chr);
                     } catch (final NoSuchMethodException nsma) {
-                        nsma.printStackTrace();
+                        log.warn("NPC script {} has no start function", fileName == null ? npc : fileName, nsma);
+                        dispose(c);
+                        return false;
                     }
                 }
             } else {

@@ -246,6 +246,26 @@ public class Character extends AbstractCharacterObject implements server.Trainin
             throw new IllegalArgumentException("Vacuum now uses the whole map without a count cap");
     }
 
+    private volatile boolean trainingMapAttack;
+    private long lastTrainingMapAttack = System.nanoTime();
+
+    public boolean isTrainingMapAttackEnabled() {
+        return trainingMapAttack && isAlive() && server.TrainingAssist.isAllowed(getMap());
+    }
+
+    public void setTrainingMapAttack(boolean enabled) {
+        trainingMapAttack = enabled;
+    }
+
+    public boolean admitTrainingMapAttack() {
+        if (!isTrainingMapAttackEnabled() || !isLoggedin() || isChangingMaps()) return false;
+        if (server.TrainingRapidCombat.active(this)) return true;
+        long now = System.nanoTime();
+        if (now - lastTrainingMapAttack < java.util.concurrent.TimeUnit.MILLISECONDS.toNanos(180)) return false;
+        lastTrainingMapAttack = now;
+        return true;
+    }
+
     private volatile int trainingAutoSkill = -1;
     private volatile MapleMap trainingAutoMap;
 
@@ -325,6 +345,7 @@ public class Character extends AbstractCharacterObject implements server.Trainin
     }
 
     public void clearTrainingActivity() {
+        setTrainingMapAttack(false);
         server.TrainingRapidCombat.stop(this);
         setTrainingPetVacuum(false);
         stopTrainingVacuum();
@@ -2018,6 +2039,7 @@ public class Character extends AbstractCharacterObject implements server.Trainin
         }
 
         this.mapTransitioning.set(true);
+        setTrainingMapAttack(false);
         server.TrainingMapTransfer.prepare(this, to);
 
         this.unregisterChairBuff();
@@ -2262,6 +2284,7 @@ public class Character extends AbstractCharacterObject implements server.Trainin
         }
 
         if (ob instanceof MapItem mapitem) {
+            boolean isPet = petIndex >= 0;
             if (System.currentTimeMillis() - mapitem.getDropTime() < 400 || !mapitem.canBePickedBy(this)) {
                 sendPacket(PacketCreator.enableActions());
                 return;
@@ -2276,12 +2299,13 @@ public class Character extends AbstractCharacterObject implements server.Trainin
             mapitem.lockItem();
             try {
                 if (mapitem.isPickedUp()) {
-                    sendPacket(PacketCreator.showItemUnavailable());
+                    if (!isPet) {
+                        sendPacket(PacketCreator.showItemUnavailable());
+                    }
                     sendPacket(PacketCreator.enableActions());
                     return;
                 }
 
-                boolean isPet = petIndex > -1;
                 final Packet pickupPacket = PacketCreator.removeItemFromMap(mapitem.getObjectId(), (isPet) ? 5 : 2, this.getId(), isPet, petIndex);
 
                 Item mItem = mapitem.getItem();
@@ -2315,14 +2339,16 @@ public class Character extends AbstractCharacterObject implements server.Trainin
                                 }
 
                                 this.getMap().pickItemDrop(pickupPacket, mapitem);
-                            } else if (InventoryManipulator.addFromDrop(client, mItem, true)) {
+                            } else if (InventoryManipulator.addFromDrop(client, mItem, true, !isPet)) {
                                 this.getMap().pickItemDrop(pickupPacket, mapitem);
                             } else {
                                 sendPacket(PacketCreator.enableActions());
                                 return;
                             }
                         } else {
-                            sendPacket(PacketCreator.showItemUnavailable());
+                            if (!isPet) {
+                                sendPacket(PacketCreator.showItemUnavailable());
+                            }
                             sendPacket(PacketCreator.enableActions());
                             return;
                         }
@@ -2331,7 +2357,9 @@ public class Character extends AbstractCharacterObject implements server.Trainin
                     }
 
                     if (!this.needQuestItem(mapitem.getQuest(), mapitem.getItemId())) {
-                        sendPacket(PacketCreator.showItemUnavailable());
+                        if (!isPet) {
+                            sendPacket(PacketCreator.showItemUnavailable());
+                        }
                         sendPacket(PacketCreator.enableActions());
                         return;
                     }
@@ -2352,7 +2380,7 @@ public class Character extends AbstractCharacterObject implements server.Trainin
                         if (info != null && info.runOnPickup()) {
                             itemScript = info;
                         } else {
-                            if (!InventoryManipulator.addFromDrop(client, mItem, true)) {
+                            if (!InventoryManipulator.addFromDrop(client, mItem, true, !isPet)) {
                                 sendPacket(PacketCreator.enableActions());
                                 return;
                             }
@@ -2366,7 +2394,7 @@ public class Character extends AbstractCharacterObject implements server.Trainin
                             showHint("You have earned #e#b" + nxGain + " NX#k#n. (" + this.getCashShop().getCash(CashShop.NX_CREDIT) + " NX)", 300);
                         }
                     } else if (applyConsumeOnPickup(mItem.getItemId())) {
-                    } else if (InventoryManipulator.addFromDrop(client, mItem, true)) {
+                    } else if (InventoryManipulator.addFromDrop(client, mItem, true, !isPet)) {
                         if (mItem.getItemId() == ItemId.ARPQ_SPIRIT_JEWEL) {
                             updateAriantScore();
                         }
@@ -2376,7 +2404,7 @@ public class Character extends AbstractCharacterObject implements server.Trainin
                     }
 
                     this.getMap().pickItemDrop(pickupPacket, mapitem);
-                } else if (!hasSpaceInventory) {
+                } else if (!hasSpaceInventory && !isPet) {
                     sendPacket(PacketCreator.getInventoryFull());
                     sendPacket(PacketCreator.getShowInventoryFull());
                 }
@@ -7868,6 +7896,7 @@ public class Character extends AbstractCharacterObject implements server.Trainin
     }
 
     private void playerDead() {
+        setTrainingMapAttack(false);
         if (this.getMap().isCPQMap()) {
             int losing = getMap().getDeathCP();
             if (getCP() < losing) {

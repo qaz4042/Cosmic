@@ -30,20 +30,25 @@ import client.inventory.InventoryType;
 import client.inventory.Item;
 import client.inventory.WeaponType;
 import client.status.MonsterStatusEffect;
+import constants.skills.Bowmaster;
 import constants.skills.Outlaw;
 import net.packet.InPacket;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import server.ItemInformationProvider;
 import server.StatEffect;
+import server.life.Element;
 import server.life.Monster;
 import server.life.MonsterInformationProvider;
 import server.maps.Summon;
 import tools.PacketCreator;
+import tools.Randomizer;
 
 import java.awt.*;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 public final class SummonDamageHandler extends AbstractDealDamageHandler {
     private static final Logger log = LoggerFactory.getLogger(SummonDamageHandler.class);
@@ -68,10 +73,15 @@ public final class SummonDamageHandler extends AbstractDealDamageHandler {
         }
         Skill summonSkill = SkillFactory.getSkill(summon.getSkill());
         StatEffect summonEffect = summonSkill.getEffect(summon.getSkillLevel());
+        boolean phoenix = summon.getSkill() == Bowmaster.PHOENIX;
+        boolean archerBird = summon.isArcherBird();
         p.skip(4);
         List<SummonAttackTarget> targets = new ArrayList<>();
         byte direction = p.readByte();
         int numAttacked = p.readByte();
+        if (archerBird && (numAttacked < 1 || numAttacked > (phoenix ? 4 : 1))) {
+            return;
+        }
         p.skip(8); // I failed lol (mob x,y and summon x,y), Thanks Gerald
         for (int x = 0; x < numAttacked; x++) {
             int monsterOid = p.readInt(); // attacked oid
@@ -82,19 +92,51 @@ public final class SummonDamageHandler extends AbstractDealDamageHandler {
             int damage = p.readInt();
             targets.add(new SummonAttackTarget(monsterOid, damage, delay));
         }
-        player.getMap().broadcastMessage(player, PacketCreator.summonAttack(player.getId(), summon.getObjectId(),
-                direction, targets), summon.getPosition());
-
+        if (!archerBird) {
+            player.getMap().broadcastMessage(player, PacketCreator.summonAttack(player.getId(), summon.getObjectId(),
+                    direction, targets), summon.getPosition());
+        }
         if (player.getMap().isOwnershipRestricted(player)) {
             return;
         }
 
+        if (archerBird) {
+            // Clients that read the spawn marker request an authoritative damage reply.
+            boolean replyToOwner = targets.stream().allMatch(target -> target.damage() == 0);
+            Set<Integer> seen = new HashSet<>();
+            List<SummonAttackTarget> resolved = new ArrayList<>(targets.size());
+            for (SummonAttackTarget target : targets) {
+                Monster mob = player.getMap().getMonsterByOid(target.monsterOid());
+                if (mob == null || !mob.isAlive() || !seen.add(target.monsterOid())) {
+                    continue;
+                }
+                double elemental = phoenix ? switch (mob.getElementalEffectiveness(Element.FIRE)) {
+                    case IMMUNE -> 0.0;
+                    case STRONG -> 0.5;
+                    case WEAK -> 1.5;
+                    default -> 1.0;
+                } : 1.0;
+                int damage = rollBirdDamage(player.getTotalDex(), player.getTotalStr(), summonEffect.getWatk(),
+                        Randomizer.nextDouble(), elemental);
+                resolved.add(new SummonAttackTarget(target.monsterOid(), damage, target.delay()));
+            }
+            if (resolved.isEmpty() || !summon.tryBirdAttack(System.nanoTime())) {
+                return;
+            }
+            targets = resolved;
+            var attack = PacketCreator.summonAttack(player.getId(), summon.getObjectId(), direction, targets);
+            player.getMap().broadcastMessage(player, attack, summon.getPosition());
+            if (replyToOwner) {
+                player.sendPacket(attack);
+            }
+        }
+
         boolean magic = summonEffect.getWatk() == 0;
-        int maxDmg = calcMaxDamage(summonEffect, player, magic);    // thanks Darter (YungMoozi) for reporting unchecked max dmg
+        int maxDmg = archerBird ? Integer.MAX_VALUE : calcMaxDamage(summonEffect, player, magic);
         for (SummonAttackTarget target : targets) {
             int damage = target.damage();
             Monster mob = player.getMap().getMonsterByOid(target.monsterOid());
-            if (mob == null) {
+            if (mob == null || (archerBird && damage == 0)) {
                 continue;
             }
 
@@ -118,6 +160,11 @@ public final class SummonDamageHandler extends AbstractDealDamageHandler {
         if (summon.getSkill() == Outlaw.GAVIOTA) {  // thanks Periwinks for noticing Gaviota not cancelling after grenade toss
             player.cancelEffect(summonEffect, false, -1);
         }
+    }
+
+    static int rollBirdDamage(int dex, int str, int attack, double roll, double elemental) {
+        double dexMultiplier = 2.5 * (0.7 + roll * 0.3);
+        return (int) ((dex * dexMultiplier + str) * attack / 100.0 * elemental);
     }
 
     private static int calcMaxDamage(StatEffect summonEffect, Character player, boolean magic) {

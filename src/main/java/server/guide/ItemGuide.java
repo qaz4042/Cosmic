@@ -12,9 +12,14 @@ import server.ItemInformationProvider;
 import server.maps.MapFactory;
 import tools.DatabaseConnection;
 
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
 import java.sql.SQLException;
 import java.text.Normalizer;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -30,12 +35,43 @@ public final class ItemGuide {
     private ItemGuide() {
     }
 
-    private record Item(int id, String name, int group) {
+    private record Item(int id, String name, String localizedName, int group) {
         boolean matches(String keyword) {
-            return name.contains(keyword) || Integer.toString(id).equals(keyword)
+            return name.contains(keyword) || localizedName.contains(keyword) || Integer.toString(id).equals(keyword)
                     || aliases(id).stream().anyMatch(alias -> alias.contains(keyword))
                     || (group == 23 && Catalog.BOOKS.getOrDefault(id, Book.EMPTY).names().stream()
                     .anyMatch(skillName -> skillName.contains(keyword)));
+        }
+    }
+
+    private record SearchNames(Map<Integer, String> items, Map<Integer, String> skills) {
+        private static SearchNames load() {
+            Map<Integer, String> items = new HashMap<>();
+            Map<Integer, String> skills = new HashMap<>();
+            try (var resource = ItemGuide.class.getResourceAsStream("item-guide-zh-CN.tsv")) {
+                if (resource == null) {
+                    log.warn("Missing item guide Chinese search names");
+                    return new SearchNames(Map.of(), Map.of());
+                }
+                try (var reader = new BufferedReader(new InputStreamReader(resource, StandardCharsets.UTF_8))) {
+                    for (String line; (line = reader.readLine()) != null; ) {
+                        String[] fields = line.split("\t", 3);
+                        if (fields.length != 3) {
+                            continue;
+                        }
+                        Map<Integer, String> names = switch (fields[0]) {
+                            case "item" -> items;
+                            case "skill" -> skills;
+                            default -> throw new IOException("Unexpected name category: " + fields[0]);
+                        };
+                        names.putIfAbsent(Integer.parseInt(fields[1]), normalize(fields[2]));
+                    }
+                }
+                return new SearchNames(Map.copyOf(items), Map.copyOf(skills));
+            } catch (IOException | NumberFormatException e) {
+                log.warn("Could not read item guide Chinese search names", e);
+                return new SearchNames(Map.of(), Map.of());
+            }
         }
     }
 
@@ -59,7 +95,7 @@ public final class ItemGuide {
         }
     }
 
-    private static Map<Integer, Book> loadBooks() {
+    private static Map<Integer, Book> loadBooks(Map<Integer, String> localizedSkills) {
         var items = DataProviderFactory.getDataProvider(WZFiles.ITEM);
         var skills = DataProviderFactory.getDataProvider(WZFiles.STRING).getData("Skill.img");
         Map<Integer, Book> books = new HashMap<>();
@@ -84,6 +120,10 @@ public final class ItemGuide {
                             String name = DataTool.getString(skillId + "/name", skills, "");
                             if (!name.isBlank()) {
                                 names.add(normalize(name));
+                            }
+                            String localized = localizedSkills.get(skillId);
+                            if (localized != null) {
+                                names.add(localized);
                             }
                         }
                     }
@@ -112,14 +152,17 @@ public final class ItemGuide {
     }
 
     private static final class Catalog {
+        private static final SearchNames NAMES = SearchNames.load();
+
         private static final List<Item> ITEMS = ItemInformationProvider.getInstance().getAllItems().stream()
                 .filter(pair -> !pair.getRight().isBlank() && !pair.getRight().equals("NO-NAME"))
-                .map(pair -> new Item(pair.getLeft(), normalize(pair.getRight()), group(pair.getLeft())))
+                .map(pair -> new Item(pair.getLeft(), normalize(pair.getRight()),
+                        NAMES.items().getOrDefault(pair.getLeft(), ""), group(pair.getLeft())))
                 .sorted(java.util.Comparator.comparingInt(Item::id))
                 .distinct()
                 .toList();
 
-        private static final Map<Integer, Book> BOOKS = loadBooks();
+        private static final Map<Integer, Book> BOOKS = loadBooks(NAMES.skills());
 
         private static final Data MONSTERS = DataProviderFactory.getDataProvider(WZFiles.STRING).getData("Mob.img");
     }
@@ -219,23 +262,45 @@ public final class ItemGuide {
 
     /** Returns null while the WZ index is being built. */
     public static List<Location> locations(int monsterId, int world) throws SQLException {
+        Map<Integer, List<Integer>> maps = locationIds(new int[]{monsterId}, world);
+        if (maps == null) {
+            return null;
+        }
+        return maps.get(monsterId).stream()
+                .map(id -> new Location(id, MapFactory.loadStreetName(id), MapFactory.loadPlaceName(id))).toList();
+    }
+
+    /** Looks up the maps for one page of monsters. Returns null while the WZ index is being built. */
+    public static Map<Integer, List<Integer>> locationIds(int[] monsterIds, int world) throws SQLException {
+        if (monsterIds.length == 0) {
+            return Map.of();
+        }
         Map<Integer, Set<Integer>> index = SpawnIndex.MAPS.getNow(null);
         if (index == null) {
             return null;
         }
-        Set<Integer> ids = new TreeSet<>(index.getOrDefault(monsterId, Set.of()));
+        Map<Integer, Set<Integer>> ids = new HashMap<>();
+        for (int id : monsterIds) {
+            ids.putIfAbsent(id, new TreeSet<>(index.getOrDefault(id, Set.of())));
+        }
+        String placeholders = String.join(", ", Collections.nCopies(ids.size(), "?"));
         try (var connection = DatabaseConnection.getConnection();
              var statement = connection.prepareStatement(
-                     "SELECT DISTINCT map FROM plife WHERE type = 'm' AND life = ? AND world = ?")) {
-            statement.setInt(1, monsterId);
-            statement.setInt(2, world);
+                     "SELECT DISTINCT life, map FROM plife WHERE type = 'm' AND world = ? AND life IN (" + placeholders + ")")) {
+            statement.setInt(1, world);
+            int parameter = 2;
+            for (int id : ids.keySet()) {
+                statement.setInt(parameter++, id);
+            }
             try (var rows = statement.executeQuery()) {
                 while (rows.next()) {
-                    ids.add(rows.getInt("map"));
+                    ids.get(rows.getInt("life")).add(rows.getInt("map"));
                 }
             }
         }
-        return ids.stream().map(id -> new Location(id, MapFactory.loadStreetName(id), MapFactory.loadPlaceName(id))).toList();
+        Map<Integer, List<Integer>> maps = new HashMap<>();
+        ids.forEach((monsterId, mapIds) -> maps.put(monsterId, List.copyOf(mapIds)));
+        return Map.copyOf(maps);
     }
 
     private static Map<Integer, Set<Integer>> loadSpawnIndex() {

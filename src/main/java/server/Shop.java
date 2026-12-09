@@ -152,6 +152,8 @@ public class Shop {
                 } else {
                     c.sendPacket(PacketCreator.shopTransaction((byte) 3));
                 }
+            } else {
+                c.sendPacket(PacketCreator.serverNotice(5, "You do not have enough Perfect Pitch to buy this item."));
             }
 
         } else if (c.getPlayer().getInventory(InventoryType.CASH).countById(token) != 0) {
@@ -169,10 +171,10 @@ public class Shop {
                         InventoryManipulator.addById(c, itemId, quantity, "", -1, -1);
                     }
                     c.getPlayer().gainMeso(diff, false);
+                    c.sendPacket(PacketCreator.shopTransaction((byte) 0));
                 } else {
                     c.sendPacket(PacketCreator.shopTransaction((byte) 3));
                 }
-                c.sendPacket(PacketCreator.shopTransaction((byte) 0));
             } else {
                 c.sendPacket(PacketCreator.shopTransaction((byte) 2));
             }

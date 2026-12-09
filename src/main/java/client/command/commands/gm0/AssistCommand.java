@@ -8,9 +8,21 @@ import server.maps.MapleMap;
 import tools.PacketCreator;
 
 public class AssistCommand extends Command {
-    private final java.util.Map<Character,String> rotations = java.util.Collections.synchronizedMap(new java.util.WeakHashMap<>());
+    private static final java.util.Map<Character,String> rotations = java.util.Collections.synchronizedMap(new java.util.WeakHashMap<>());
     {
         setDescription("Training assists: status, invincible on/off, silence on/off, vac on/off, auto on [skillId]/off, off.");
+    }
+
+    public static boolean isAutoAttackSkill(Character player, int skill) {
+        int active = player.getTrainingAutoSkill();
+        if (active < 0) return false;
+        if (active == skill) return true;
+        String plan = rotations.get(player);
+        if (plan == null) return false;
+        for (String entry : plan.split(" ")) {
+            if (entry.startsWith(skill + ":")) return true;
+        }
+        return false;
     }
 
     @Override
@@ -66,6 +78,17 @@ public class AssistCommand extends Command {
             mask = params[2].equals("on") ? mask | bit : mask & ~bit;
             if (!player.setTrainingPetVacuumMask(mask))
                 player.yellowMessage("宠吸需要在已开放地图中存活并召唤宠物。");
+            return;
+        }
+        if (params.length == 2 && params[0].equals("mapattack")
+                && (params[1].equals("on") || params[1].equals("off"))) {
+            boolean enabled = params[1].equals("on");
+            if (enabled && (!TrainingAssist.isAllowed(map) || !player.isAlive()
+                    || !player.isLoggedin() || player.isChangingMaps())) {
+                player.yellowMessage("当前状态不能开启全图攻击。");
+                return;
+            }
+            player.setTrainingMapAttack(enabled);
             return;
         }
         if (params.length == 2 && params[0].equals("petvac")
@@ -159,6 +182,8 @@ public class AssistCommand extends Command {
                 "[TrainingAssist:rotation:v1] "+map.getId()+" "+plan));
         player.sendPacket(PacketCreator.serverNotice(5, "[TrainingAssist:boss:v1] "
                 + map.getId() + " " + (player.isTrainingBossFixedActive() ? 1 : 0)));
+        player.sendPacket(PacketCreator.serverNotice(5, "[TrainingAssist:map-attack:v1] "
+                + map.getId() + " " + (player.isTrainingMapAttackEnabled() ? 1 : 0)));
         server.TrainingRapidCombat.sendState(player);
         TrainingAssist.sendVacuumCount(player);
         // Authoritative pin snapshots also cover viewers entering an active map.

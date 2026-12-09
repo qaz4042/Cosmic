@@ -103,6 +103,8 @@ import tools.Randomizer;
 import java.awt.*;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.HashMap;
 import java.util.LinkedList;
 import java.util.List;
@@ -112,6 +114,9 @@ import static java.util.concurrent.TimeUnit.MINUTES;
 import static java.util.concurrent.TimeUnit.SECONDS;
 
 public abstract class AbstractDealDamageHandler extends AbstractPacketHandler {
+    // OpenStory writes these values in the standard eight-byte attack header field.
+    private static final int MAP_ATTACK_MARKER_FIRST = 0x4D41504C;
+    private static final int MAP_ATTACK_MARKER_SECOND = 0x4154544B;
     private static final int EXPLODED_MESO_SPREAD_DELAY = 100;
     private static final int EXPLODED_MESO_MAX_DELAY = 1000;
 
@@ -120,6 +125,7 @@ public abstract class AbstractDealDamageHandler extends AbstractPacketHandler {
         public int numAttacked, numDamage, numAttackedAndDamage, skill, skilllevel, stance, direction, rangedirection, charge, display;
         public Map<Integer, AttackTarget> targets;
         public boolean ranged, magic;
+        private boolean trainingMapAttack;
         public int speed = 4;
         public boolean hasSelectedStar;
         public short selectedStarSlot;
@@ -203,6 +209,9 @@ public abstract class AbstractDealDamageHandler extends AbstractPacketHandler {
                 }
 
                 int mobCount = attackEffect.getMobCount();
+                if (attack.trainingMapAttack && attack.skill == Cleric.HEAL && !attackEffect.applyTo(player)) {
+                    return;
+                }
                 if (attack.skill != Cleric.HEAL) {
                     if (player.isAlive()) {
                         if (attack.skill == Aran.BODY_PRESSURE || attack.skill == Marauder.ENERGY_CHARGE || attack.skill == ThunderBreaker.ENERGY_CHARGE) {  // thanks IxianMace for noticing Energy Charge skills refreshing on touch
@@ -211,9 +220,11 @@ public abstract class AbstractDealDamageHandler extends AbstractPacketHandler {
                             // prevent cygnus FA refreshing
                             mobCount = 15;
                         } else if (attack.skill == NightWalker.POISON_BOMB) {// Poison Bomb
-                            attackEffect.applyTo(player, new Point(attack.position.x, attack.position.y));
+                            boolean applied = attackEffect.applyTo(player, new Point(attack.position.x, attack.position.y));
+                            if (attack.trainingMapAttack && !applied) return;
                         } else {
-                            attackEffect.applyTo(player);
+                            boolean applied = attackEffect.applyTo(player);
+                            if (attack.trainingMapAttack && !applied) return;
 
                             if (attack.skill == Page.FINAL_ATTACK_BW || attack.skill == Page.FINAL_ATTACK_SWORD || attack.skill == Fighter.FINAL_ATTACK_SWORD
                                     || attack.skill == Fighter.FINAL_ATTACK_AXE || attack.skill == Spearman.FINAL_ATTACK_SPEAR || attack.skill == Spearman.FINAL_ATTACK_POLEARM
@@ -246,7 +257,7 @@ public abstract class AbstractDealDamageHandler extends AbstractPacketHandler {
 
             for (Map.Entry<Integer, AttackTarget> target : attack.targets.entrySet()) {
                 final Monster monster = map.getMonsterByOid(target.getKey());
-                if (monster != null) {
+                if (monster != null && (!attack.trainingMapAttack || isMapAttackTarget(map, monster, attack.skill))) {
                     double distance = player.getPosition().distanceSq(monster.getPosition());
                     double distanceToDetect = 200000.0;
 
@@ -274,7 +285,7 @@ public abstract class AbstractDealDamageHandler extends AbstractPacketHandler {
                         distanceToDetect += 60000;
                     }
 
-                    if (distance > distanceToDetect) {
+                    if (!attack.trainingMapAttack && distance > distanceToDetect) {
                         AutobanFactory.DISTANCE_HACK.alert(player, "Distance Sq to monster: " + distance + " SID: " + attack.skill + " MID: " + monster.getId());
                         monster.refreshMobPosition();
                     }
@@ -544,6 +555,8 @@ public abstract class AbstractDealDamageHandler extends AbstractPacketHandler {
                         }
 
                         int hpBeforeRapid = monster.getHp();
+                        if (attack.trainingMapAttack && totDamageToOneMonster > 0)
+                            player.sendPacket(PacketCreator.damageMonster(monster.getObjectId(), totDamageToOneMonster));
                         map.damageMonster(player, monster, totDamageToOneMonster, target.getValue().delay());
                         server.TrainingRapidCombat.recordDamage(player, attack.skill,
                                 Math.max(0, hpBeforeRapid - Math.max(0, monster.getHp())),
@@ -596,6 +609,10 @@ public abstract class AbstractDealDamageHandler extends AbstractPacketHandler {
     }
 
     protected AttackInfo parseDamage(InPacket p, Character chr, boolean ranged, boolean magic) {
+        return parseDamage(p, chr, ranged, magic, true);
+    }
+
+    protected AttackInfo parseDamage(InPacket p, Character chr, boolean ranged, boolean magic, boolean allowMapAttack) {
         //2C 00 00 01 91 A1 12 00 A5 57 62 FC E2 75 99 10 00 47 80 01 04 01 C6 CC 02 DD FF 5F 00
         AttackInfo ret = new AttackInfo();
         p.readByte();
@@ -620,7 +637,15 @@ public abstract class AbstractDealDamageHandler extends AbstractPacketHandler {
             ret.charge = 0;
         }
 
-        p.skip(8);
+        int markerFirst = p.readInt();
+        int markerSecond = p.readInt();
+        ret.trainingMapAttack = markerFirst == MAP_ATTACK_MARKER_FIRST && markerSecond == MAP_ATTACK_MARKER_SECOND;
+        if (ret.trainingMapAttack && (!allowMapAttack || ret.numAttacked != 0
+                || ret.skill == ChiefBandit.MESO_EXPLOSION
+                || !client.command.commands.gm0.AssistCommand.isAutoAttackSkill(chr, ret.skill)
+                || !chr.isTrainingMapAttackEnabled()
+                || chr.getInventory(client.inventory.InventoryType.EQUIPPED).getItem((short) -11) == null
+                || chr.getMap().isOwnershipRestricted(chr))) return null;
         ret.display = p.readByte();
         ret.direction = p.readByte();
         ret.stance = p.readByte();
@@ -669,7 +694,10 @@ public abstract class AbstractDealDamageHandler extends AbstractPacketHandler {
         StatEffect effect = null;
         if (ret.skill != 0) {
             Skill skill = SkillFactory.getSkill(ret.skill);
+            if (ret.trainingMapAttack && (skill == null || ret.skilllevel <= 0
+                    || ret.skilllevel > skill.getMaxLevel() || chr.skillIsCooling(ret.skill))) return null;
             effect = skill.getEffect(ret.skilllevel);
+            if (ret.trainingMapAttack && (chr.getMp() < effect.getMpCon() || chr.getHp() <= effect.getHpCon())) return null;
 
             if (magic) {
                 // Since the skill is magic based, use the magic formula
@@ -782,6 +810,14 @@ public abstract class AbstractDealDamageHandler extends AbstractPacketHandler {
         }
 
         boolean shadowPartner = chr.getBuffEffect(BuffStat.SHADOWPARTNER) != null;
+
+        if (ret.trainingMapAttack) {
+            if (ret.skill == NightWalker.POISON_BOMB) {
+                p.skip(4);
+                ret.position.setLocation(p.readShort(), p.readShort());
+            }
+            return selectTrainingMapTargets(chr, ret, effect, calcDmgMax, shadowPartner) ? ret : null;
+        }
 
         if (ret.skill != 0) {
             int fixed = ret.getAttackEffect(chr, SkillFactory.getSkill(ret.skill)).getFixDamage();
@@ -932,6 +968,60 @@ public abstract class AbstractDealDamageHandler extends AbstractPacketHandler {
             ret.position.setLocation(p.readShort(), p.readShort());
         }
         return ret;
+    }
+
+    private static boolean isMapAttackTarget(MapleMap map, Monster monster, int skill) {
+        return monster.getMap() == map && monster.isAlive() && !monster.isBoss()
+                && (skill != Cleric.HEAL || monster.getStats().isUndead());
+    }
+
+    private static boolean selectTrainingMapTargets(Character player, AttackInfo attack, StatEffect effect,
+                                                    long maxDamage, boolean shadowPartner) {
+        MapleMap map = player.getMap();
+        int targetLimit = effect == null ? 1 : Math.min(15, effect.getMobCount());
+        if (targetLimit <= 0 || !player.admitTrainingMapAttack()) return false;
+        int baseLines = effect == null ? 1 : attack.ranged ? effect.getBulletCount() : effect.getAttackCount();
+        baseLines = Math.max(1, baseLines);
+        int lines = Math.min(Math.max(1, attack.numDamage),
+                Math.min(15, baseLines * (shadowPartner && attack.ranged ? 2 : 1)));
+        Point origin = new Point(player.getPosition());
+        List<Monster> targets = map.getAllMonsters().stream()
+                .filter(monster -> isMapAttackTarget(map, monster, attack.skill))
+                .sorted(Comparator.comparingDouble((Monster monster) -> origin.distanceSq(monster.getPosition()))
+                        .thenComparingInt(Monster::getObjectId))
+                .limit(targetLimit)
+                .toList();
+        if (targets.isEmpty()) return false;
+
+        attack.targets = new LinkedHashMap<>();
+        Skill skill = effect == null ? null : SkillFactory.getSkill(attack.skill);
+        int fixed = effect == null ? 0 : effect.getFixDamage();
+        for (Monster monster : targets) {
+            List<Integer> damage = new ArrayList<>(lines);
+            long defense = attack.magic ? monster.getStats().getMDDamage() : monster.getStats().getPDDamage();
+            double elemental = 1.0;
+            if (skill != null && skill.getElement() != Element.NEUTRAL
+                    && player.getBuffedValue(BuffStat.ELEMENTAL_RESET) == null) {
+                elemental = switch (monster.getElementalEffectiveness(skill.getElement())) {
+                    case IMMUNE -> 0.0;
+                    case STRONG -> 0.5;
+                    case WEAK -> 1.5;
+                    default -> 1.0;
+                };
+            }
+            for (int line = 0; line < lines; line++) {
+                double rolled = fixed > 0 ? fixed
+                        : Math.max(1, maxDamage * (0.65 + Randomizer.nextDouble() * 0.25) - defense);
+                if (attack.skill == Marksman.SNIPE) rolled = 195000 + Randomizer.nextInt(5000);
+                if (line >= baseLines) rolled *= 0.5;
+                damage.add((int) Math.min(999999, rolled * elemental));
+            }
+            attack.targets.put(monster.getObjectId(), new AttackTarget((short) 0, damage));
+        }
+        attack.numAttacked = targets.size();
+        attack.numDamage = lines;
+        attack.numAttackedAndDamage = (attack.numAttacked << 4) | lines;
+        return true;
     }
 
     private AttackInfo parseMesoExplosion(InPacket p, AttackInfo attackInfo) {

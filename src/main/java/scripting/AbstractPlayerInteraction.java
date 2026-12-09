@@ -366,7 +366,10 @@ public class AbstractPlayerInteraction {
 
         c.removeClickedNPC();
         NPCScriptManager.getInstance().dispose(c);
-        NPCScriptManager.getInstance().start(c, npcid, script, argument, null);
+        if (!NPCScriptManager.getInstance().start(c, npcid, script, argument, null)) {
+            c.getPlayer().dropMessage(5, "此功能暂不可用，请稍后再试。");
+            c.sendPacket(PacketCreator.enableActions());
+        }
     }
 
     public int getQuestStatus(int id) {

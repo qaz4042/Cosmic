@@ -24,9 +24,12 @@ package server.maps;
 import client.Character;
 import client.Client;
 import client.SkillFactory;
+import constants.skills.Bowmaster;
+import constants.skills.Ranger;
 import tools.PacketCreator;
 
 import java.awt.*;
+import java.util.concurrent.TimeUnit;
 
 /**
  * @author Jan
@@ -37,6 +40,8 @@ public class Summon extends AbstractAnimatedMapObject {
     private final int skill;
     private int hp;
     private final SummonMovementType movementType;
+    private long lastBirdAttack;
+    private boolean birdHasAttacked;
 
     public Summon(Character owner, int skill, Point pos, SummonMovementType movementType) {
         this.owner = owner;
@@ -86,6 +91,20 @@ public class Summon extends AbstractAnimatedMapObject {
 
     public byte getSkillLevel() {
         return skillLevel;
+    }
+
+    public boolean isArcherBird() {
+        return skill == Ranger.SILVER_HAWK || skill == Bowmaster.PHOENIX;
+    }
+
+    public synchronized boolean tryBirdAttack(long nowNanos) {
+        // OpenStory sends every 3030 ms. Allow a small margin for arrival jitter.
+        if (birdHasAttacked && nowNanos - lastBirdAttack < TimeUnit.MILLISECONDS.toNanos(2950)) {
+            return false;
+        }
+        lastBirdAttack = nowNanos;
+        birdHasAttacked = true;
+        return true;
     }
 
     @Override

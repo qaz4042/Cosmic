@@ -258,13 +258,66 @@ function backToItems() {
 function showDrops(page) {
     dropPage = page;
     var title = "#i" + itemId + "# #t" + itemId + "#\r\n";
-    title += drops.isEmpty() ? "未查到怪物专属掉落。" : "选择掉落怪物，查看刷怪地图。";
+    title += drops.isEmpty() ? "未查到怪物专属掉落。" : "选择怪物可查看全部刷怪地图。";
+    var pageMaps = null;
+    if (!drops.isEmpty()) {
+        var monsterIds = [];
+        for (var i = page * pageSize; i < Math.min((page + 1) * pageSize, drops.size()); i++) {
+            monsterIds.push(drops.get(i).monsterId());
+        }
+        try {
+            pageMaps = loadPageMaps(monsterIds, cm.getClient().getWorld());
+            if (pageMaps === null) {
+                title += "\r\n正在整理刷怪地图。";
+            }
+        } catch (error) {
+            title += "\r\n暂时无法读取地图摘要。";
+        }
+    }
     showPage(title, drops, page, function (drop) {
-        return choice(plain(drop.name()) + (drop.questOnly() ? "（任务掉落）" : ""), function () {
+        var label = "#o" + drop.monsterId() + "#" + (drop.questOnly() ? "（任务掉落）" : "");
+        if (pageMaps !== null) {
+            label += " · " + locationSummary(pageMaps[drop.monsterId()]);
+        }
+        return choice(label, function () {
             monster = drop;
             loadLocations();
         });
     }, showDrops, backToItems());
+}
+
+function loadPageMaps(monsterIds, world) {
+    var maps = {};
+    if (typeof ItemGuide.locationIds === "function") {
+        var indexed = ItemGuide.locationIds(Java.to(monsterIds, "int[]"), world);
+        if (indexed === null) {
+            return null;
+        }
+        monsterIds.forEach(function (id) { maps[id] = Java.from(indexed.get(id)); });
+        return maps;
+    }
+
+    // Older server builds expose only the per-monster lookup.
+    for (var i = 0; i < monsterIds.length; i++) {
+        var id = monsterIds[i];
+        var locations = ItemGuide.locations(id, world);
+        if (locations === null) {
+            return null;
+        }
+        maps[id] = Java.from(locations).map(function (map) { return map.id(); });
+    }
+    return maps;
+}
+
+function locationSummary(mapIds) {
+    if (mapIds.length === 0) {
+        return "无已知固定刷怪点";
+    }
+    var names = [];
+    for (var i = 0; i < Math.min(2, mapIds.length); i++) {
+        names.push("#m" + mapIds[i] + "#");
+    }
+    return names.join("、") + (mapIds.length > 2 ? "（另有 " + (mapIds.length - 2) + " 张）" : "");
 }
 
 function backToDrops() {
@@ -286,7 +339,7 @@ function loadLocations() {
 }
 
 function showLocations(page) {
-    var title = plain(monster.name()) + "\r\n刷怪地图";
+    var title = "#o" + monster.monsterId() + "#\r\n刷怪地图";
     if (locations.isEmpty()) {
         show(title + "\r\n未查到固定刷怪点。部分怪物由副本或活动召唤。", [backToDrops()]);
         return;
@@ -294,8 +347,8 @@ function showLocations(page) {
     var offset = page * pageSize;
     for (var i = offset; i < Math.min(offset + pageSize, locations.size()); i++) {
         var map = locations.get(i);
-        var street = String(map.street());
-        title += "\r\n" + (street ? plain(street) + " · " : "") + (plain(map.name()) || "地图") + " [" + map.id() + "]";
+        var mapId = map.id();
+        title += "\r\n#M" + mapId + "##m" + mapId + "# [" + mapId + "]";
     }
     var options = [];
     if (page > 0) {
